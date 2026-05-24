@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Settings - FitConnect</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    colors: {
+                        "on-tertiary-container": "#646464",
+                        "on-secondary": "#303030",
+                        "on-surface-variant": "#c5c9ac",
+                        "on-primary-fixed": "#171e00",
+                        "outline": "#8f9378",
+                        "on-surface": "#e5e2e1",
+                        "primary-container": "#caf300",
+                        "on-tertiary": "#303030",
+                        "surface-tint": "#b0d500",
+                        "inverse-surface": "#e5e2e1",
+                        "inverse-primary": "#536600",
+                        "on-tertiary-fixed-variant": "#474747",
+                        "tertiary-fixed-dim": "#c6c6c6",
+                        "outline-variant": "#444932",
+                        "primary-fixed": "#caf300",
+                        "on-primary-fixed-variant": "#3e4c00",
+                        "surface": "#131313",
+                        "secondary-container": "#474746",
+                        "on-tertiary-fixed": "#1b1b1b",
+                        "secondary-fixed": "#e5e2e1",
+                        "on-error": "#690005",
+                        "surface-bright": "#393939",
+                        "primary-fixed-dim": "#b0d500",
+                        "surface-variant": "#353534",
+                        "error": "#ffb4ab",
+                        "background": "#131313",
+                        "on-primary-container": "#596c00",
+                        "secondary": "#c8c6c5",
+                        "surface-container-low": "#1c1b1b",
+                        "on-background": "#e5e2e1",
+                        "surface-container": "#201f1f",
+                        "secondary-fixed-dim": "#c8c6c5",
+                        "on-secondary-fixed": "#1b1b1c",
+                        "inverse-on-surface": "#313030",
+                        "tertiary": "#ffffff",
+                        "on-secondary-container": "#b7b5b4",
+                        "surface-container-lowest": "#0e0e0e",
+                        "primary": "#ffffff",
+                        "on-secondary-fixed-variant": "#474746",
+                        "on-primary": "#2a3400",
+                        "surface-container-highest": "#353534",
+                        "on-error-container": "#ffdad6",
+                        "surface-dim": "#131313",
+                        "tertiary-container": "#e2e2e2",
+                        "tertiary-fixed": "#e2e2e2",
+                        "surface-container-high": "#2a2a2a",
+                        "error-container": "#93000a"
+                    },
+                    borderRadius: {
+                        "DEFAULT": "0.25rem",
+                        "lg": "0.5rem",
+                        "xl": "0.75rem",
+                        "full": "9999px"
+                    },
+                    spacing: {
+                        "margin-mobile": "20px",
+                        "sm": "16px",
+                        "md": "24px",
+                        "touch-target": "56px",
+                        "gutter": "16px",
+                        "base": "4px",
+                        "xs": "8px",
+                        "lg": "32px",
+                        "xl": "48px"
+                    },
+                    fontFamily: {
+                        "label-md": ["Inter"],
+                        "label-sm": ["Inter"],
+                        "headline-md": ["Inter"],
+                        "body-md": ["Inter"],
+                        "body-lg": ["Inter"],
+                        "headline-lg-mobile": ["Inter"],
+                        "display-lg": ["Inter"],
+                        "headline-lg": ["Inter"]
+                    },
+                    fontSize: {
+                        "label-md": ["14px", { lineHeight: "20px", letterSpacing: "0.02em", fontWeight: "600" }],
+                        "label-sm": ["12px", { lineHeight: "16px", letterSpacing: "0.05em", fontWeight: "500" }],
+                        "headline-md": ["24px", { lineHeight: "32px", letterSpacing: "-0.01em", fontWeight: "600" }],
+                        "body-md": ["16px", { lineHeight: "24px", letterSpacing: "0em", fontWeight: "400" }],
+                        "body-lg": ["18px", { lineHeight: "28px", letterSpacing: "0em", fontWeight: "400" }],
+                        "headline-lg-mobile": ["28px", { lineHeight: "36px", letterSpacing: "-0.02em", fontWeight: "700" }],
+                        "display-lg": ["48px", { lineHeight: "56px", letterSpacing: "-0.04em", fontWeight: "800" }],
+                        "headline-lg": ["32px", { lineHeight: "40px", letterSpacing: "-0.02em", fontWeight: "700" }]
+                    }
+                }
+            }
+        }
+    </script>
+<style>
+        body {
+            background-color: #000000;
+        }
+        .glass-card {
+            background-color: #1E1E1E;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        .toggle-checkbox:checked {
+            background-color: #caf300; /* primary-container */
+            border-color: #caf300;
+        }
+        .toggle-checkbox:checked:after {
+            transform: translateX(100%);
+            border-color: #131313;
+        }
+        .toggle-checkbox {
+            appearance: none;
+            width: 48px;
+            height: 24px;
+            background-color: #353534; /* surface-variant */
+            border-radius: 9999px;
+            position: relative;
+            cursor: pointer;
+            outline: none;
+            border: 2px solid transparent;
+            transition: background-color 0.3s, border-color 0.3s;
+        }
+        .toggle-checkbox:after {
+            content: '';
+            position: absolute;
+            top: 2px;
+            left: 2px;
+            width: 16px;
+            height: 16px;
+            background-color: #ffffff;
+            border-radius: 50%;
+            transition: transform 0.3s;
+        }
+    </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="text-on-surface min-h-screen flex flex-col">
+<!-- TopAppBar - Subpage Header (Minimalist) -->
+<header class="fixed top-0 left-0 w-full z-50 bg-surface/80 dark:bg-surface/80 backdrop-blur-xl border-b border-white/10 h-[56px] px-margin-mobile flex items-center">
+<button aria-label="Go back" class="text-primary-container p-2 -ml-2 hover:opacity-80 transition-opacity active:scale-95 transition-transform duration-150">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 0;">arrow_back</span>
+</button>
+<h1 class="font-headline-md text-headline-md text-primary-container mx-auto pr-8">Settings</h1>
+</header>
+<!-- Main Canvas -->
+<main class="flex-grow pt-[88px] pb-[100px] px-margin-mobile">
+<!-- Settings List Container (Glassmorphic) -->
+<div class="glass-card rounded-xl overflow-hidden flex flex-col">
+<!-- Dark Mode Toggle -->
+<div class="flex items-center justify-between h-touch-target px-md border-b border-white/10 hover:bg-surface-container transition-colors">
+<div class="flex items-center gap-sm">
+<span class="material-symbols-outlined text-primary-container" style="font-variation-settings: 'FILL' 1;">dark_mode</span>
+<span class="font-body-md text-body-md text-on-surface">Dark Mode</span>
+</div>
+<div>
+<input aria-label="Toggle Dark Mode" checked="" class="toggle-checkbox" id="darkModeToggle" type="checkbox"/>
+</div>
+</div>
+<!-- Rest Timer -->
+<button class="flex items-center justify-between h-touch-target px-md border-b border-white/10 hover:bg-surface-container transition-colors w-full text-left active:scale-98">
+<div class="flex items-center gap-sm">
+<span class="material-symbols-outlined text-primary-container" style="font-variation-settings: 'FILL' 0;">timer</span>
+<span class="font-body-md text-body-md text-on-surface">Rest Timer</span>
+</div>
+<div class="flex items-center gap-xs">
+<span class="font-label-md text-label-md text-on-surface-variant">60s</span>
+<span class="material-symbols-outlined text-on-surface-variant" style="font-variation-settings: 'FILL' 0;">chevron_right</span>
+</div>
+</button>
+<!-- Notifications -->
+<button class="flex items-center justify-between h-touch-target px-md border-b border-white/10 hover:bg-surface-container transition-colors w-full text-left active:scale-98">
+<div class="flex items-center gap-sm">
+<span class="material-symbols-outlined text-primary-container" style="font-variation-settings: 'FILL' 0;">notifications</span>
+<span class="font-body-md text-body-md text-on-surface">Notifications</span>
+</div>
+<span class="material-symbols-outlined text-on-surface-variant" style="font-variation-settings: 'FILL' 0;">chevron_right</span>
+</button>
+<!-- Subscription -->
+<button class="flex items-center justify-between h-touch-target px-md hover:bg-surface-container transition-colors w-full text-left active:scale-98">
+<div class="flex items-center gap-sm">
+<span class="material-symbols-outlined text-primary-container" style="font-variation-settings: 'FILL' 0;">workspace_premium</span>
+<span class="font-body-md text-body-md text-on-surface">Subscription</span>
+</div>
+<div class="flex items-center gap-xs">
+<span class="font-label-md text-label-md text-primary-container">PRO</span>
+<span class="material-symbols-outlined text-on-surface-variant" style="font-variation-settings: 'FILL' 0;">chevron_right</span>
+</div>
+</button>
+</div>
+<!-- System Section -->
+<div class="mt-lg">
+<h2 class="font-label-md text-label-md text-on-surface-variant mb-xs px-md uppercase tracking-widest">System</h2>
+<div class="glass-card rounded-xl overflow-hidden flex flex-col">
+<button class="flex items-center justify-between h-touch-target px-md border-b border-white/10 hover:bg-surface-container transition-colors w-full text-left active:scale-98">
+<div class="flex items-center gap-sm">
+<span class="material-symbols-outlined text-on-surface" style="font-variation-settings: 'FILL' 0;">info</span>
+<span class="font-body-md text-body-md text-on-surface">About FitConnect</span>
+</div>
+<span class="material-symbols-outlined text-on-surface-variant" style="font-variation-settings: 'FILL' 0;">chevron_right</span>
+</button>
+<button class="flex items-center justify-between h-touch-target px-md hover:bg-surface-container transition-colors w-full text-left active:scale-98">
+<div class="flex items-center gap-sm">
+<span class="material-symbols-outlined text-on-surface" style="font-variation-settings: 'FILL' 0;">help</span>
+<span class="font-body-md text-body-md text-on-surface">Support</span>
+</div>
+<span class="material-symbols-outlined text-on-surface-variant" style="font-variation-settings: 'FILL' 0;">chevron_right</span>
+</button>
+</div>
+</div>
+<!-- Logout Button -->
+<div class="mt-xl">
+<button class="w-full h-touch-target bg-transparent border-[1.5px] border-[#1E1E1E] text-error rounded-xl font-label-md text-label-md flex items-center justify-center gap-sm hover:bg-error/10 transition-colors active:scale-95">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 0;">logout</span>
+                Log Out
+            </button>
+<div class="text-center mt-md">
+<span class="font-label-sm text-label-sm text-on-surface-variant">Version 2.4.1 (Build 842)</span>
+</div>
+</div>
+</main>
+<!-- BottomNavBar is SUPPRESSED as per rules: Settings is a task-focused sub-page (dead end relative to global nav) with a "Back" action implying departure from main flow. -->
+<script>
+        // Simple haptic feedback simulation & active state management
+        document.querySelectorAll('button').forEach(btn => {
+            btn.addEventListener('click', () => {
+                // Simulate haptic feedback if supported
+                if (window.navigator && window.navigator.vibrate) {
+                    window.navigator.vibrate(50);
+                }
+            });
+        });
+
+        // Dark mode toggle logic (visual only for this prototype)
+        const darkModeToggle = document.getElementById('darkModeToggle');
+        darkModeToggle.addEventListener('change', (e) => {
+            if(!e.target.checked) {
+                // In a real app this would toggle the class, but we force dark mode via requirements
+                setTimeout(() => e.target.checked = true, 300); // Snap back to true
+            }
+        });
+    </script>
+</body></html>

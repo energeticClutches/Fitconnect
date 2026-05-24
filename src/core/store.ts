@@ -1,0 +1,479 @@
+import { create } from 'zustand';
+import { getDatabase, initDatabase } from '../database/database';
+
+export interface UserProfile {
+  id: number;
+  username: string;
+  avatarUri: string | null;
+  weightUnit: string;
+  biometricEnabled: boolean;
+  pinCode: string | null;
+}
+
+export interface ExerciseSetState {
+  id?: number;
+  setIndex: number;
+  weight: number;
+  reps: number;
+  isCompleted: boolean;
+  isWarmup: boolean;
+  isFailure: boolean;
+}
+
+export interface WorkoutExerciseState {
+  id?: number;
+  exerciseId: number;
+  name: string;
+  category: string;
+  iconName: string;
+  sets: ExerciseSetState[];
+}
+
+export interface ActiveSessionState {
+  name: string;
+  templateId: number | null;
+  exercises: WorkoutExerciseState[];
+  startTime: number; // timestamp
+}
+
+export interface CompletedSessionMetrics {
+  durationSeconds: number;
+  totalVolume: number;
+  newPrCount: number;
+  newPrList: { exerciseName: string; weight: number; reps: number; isNew: boolean }[];
+  intensityRating: number;
+}
+
+interface FitConnectStore {
+  user: UserProfile | null;
+  activeSession: ActiveSessionState | null;
+  elapsedSeconds: number;
+  timerIntervalId: any;
+  recentCompletedMetrics: CompletedSessionMetrics | null;
+  
+  // Actions
+  bootstrap: () => void;
+  registerUser: (username: string, avatarUri: string | null) => UserProfile;
+  logoutUser: () => void;
+  updateUserSettings: (weightUnit: string, biometricEnabled: boolean) => void;
+  
+  // Workout Actions
+  startWorkout: (name: string, templateId?: number | null) => void;
+  addExerciseToSession: (exerciseId: number) => void;
+  removeExerciseFromSession: (index: number) => void;
+  addSetToExercise: (exerciseIndex: number) => void;
+  removeSetFromExercise: (exerciseIndex: number, setIndex: number) => void;
+  updateSet: (exerciseIndex: number, setIndex: number, fields: Partial<ExerciseSetState>) => void;
+  cancelWorkout: () => void;
+  finishWorkout: (intensityRating: number) => void;
+  
+  // Heatmap & History
+  getHeatmapData: () => number[];
+  getHistory: () => any[];
+  getExercises: () => any[];
+  addCustomExercise: (name: string, category: string) => void;
+  getPersonalRecords: () => any[];
+}
+
+export const useStore = create<FitConnectStore>((set, get) => ({
+  user: null,
+  activeSession: null,
+  elapsedSeconds: 0,
+  timerIntervalId: null,
+  recentCompletedMetrics: null,
+
+  bootstrap: () => {
+    initDatabase();
+    const db = getDatabase();
+    
+    // Check if user exists
+    const users = db.getAllSync<any>('SELECT * FROM User LIMIT 1;');
+    if (users.length > 0) {
+      const u = users[0];
+      set({
+        user: {
+          id: u.id,
+          username: u.username,
+          avatarUri: u.avatar_uri,
+          weightUnit: u.weight_unit,
+          biometricEnabled: u.biometric_enabled === 1,
+          pinCode: u.pin_code,
+        }
+      });
+    }
+  },
+
+  registerUser: (username: string, avatarUri: string | null) => {
+    const db = getDatabase();
+    const result = db.runSync(
+      'INSERT INTO User (username, avatar_uri, weight_unit, biometric_enabled) VALUES (?, ?, "lbs", 0);',
+      [username, avatarUri]
+    );
+    
+    const newUser: UserProfile = {
+      id: result.lastInsertRowId,
+      username,
+      avatarUri,
+      weightUnit: 'lbs',
+      biometricEnabled: false,
+      pinCode: null,
+    };
+    
+    set({ user: newUser });
+    return newUser;
+  },
+
+  logoutUser: () => {
+    const db = getDatabase();
+    db.runSync('DELETE FROM User;');
+    db.runSync('DELETE FROM WorkoutSession;');
+    db.runSync('DELETE FROM PersonalRecord;');
+    set({ user: null, activeSession: null, elapsedSeconds: 0 });
+  },
+
+  updateUserSettings: (weightUnit: string, biometricEnabled: boolean) => {
+    const user = get().user;
+    if (!user) return;
+    
+    const db = getDatabase();
+    db.runSync(
+      'UPDATE User SET weight_unit = ?, biometric_enabled = ? WHERE id = ?;',
+      [weightUnit, biometricEnabled ? 1 : 0, user.id]
+    );
+    
+    set({
+      user: {
+        ...user,
+        weightUnit,
+        biometricEnabled,
+      }
+    });
+  },
+
+  startWorkout: (name: string, templateId: number | null = null) => {
+    // Clear any existing timer
+    const currentInterval = get().timerIntervalId;
+    if (currentInterval) clearInterval(currentInterval);
+
+    const db = getDatabase();
+    let exercises: WorkoutExerciseState[] = [];
+    
+    if (templateId) {
+      // Load exercises from template
+      const tempExs = db.getAllSync<any>(`
+        SELECT te.exercise_id, e.name, e.category, e.icon_name
+        FROM TemplateExercise te
+        JOIN Exercise e ON te.exercise_id = e.id
+        WHERE te.template_id = ?
+        ORDER BY te.order_index ASC;
+      `, [templateId]);
+      
+      exercises = tempExs.map(te => ({
+        exerciseId: te.exercise_id,
+        name: te.name,
+        category: te.category,
+        iconName: te.icon_name,
+        sets: [
+          { setIndex: 0, weight: 135, reps: 10, isCompleted: false, isWarmup: false, isFailure: false }
+        ]
+      }));
+    }
+
+    const intervalId = setInterval(() => {
+      set(state => ({ elapsedSeconds: state.elapsedSeconds + 1 }));
+    }, 1000);
+
+    set({
+      activeSession: {
+        name,
+        templateId,
+        exercises,
+        startTime: Date.now(),
+      },
+      elapsedSeconds: 0,
+      timerIntervalId: intervalId,
+    });
+  },
+
+  addExerciseToSession: (exerciseId: number) => {
+    const active = get().activeSession;
+    if (!active) return;
+    
+    const db = getDatabase();
+    const ex = db.getFirstSync<any>('SELECT * FROM Exercise WHERE id = ?;', [exerciseId]);
+    if (!ex) return;
+    
+    const newExercise: WorkoutExerciseState = {
+      exerciseId: ex.id,
+      name: ex.name,
+      category: ex.category,
+      iconName: ex.icon_name,
+      sets: [
+        { setIndex: 0, weight: 135, reps: 10, isCompleted: false, isWarmup: false, isFailure: false }
+      ]
+    };
+    
+    set({
+      activeSession: {
+        ...active,
+        exercises: [...active.exercises, newExercise]
+      }
+    });
+  },
+
+  removeExerciseFromSession: (index: number) => {
+    const active = get().activeSession;
+    if (!active) return;
+    
+    const newExs = [...active.exercises];
+    newExs.splice(index, 1);
+    
+    set({
+      activeSession: {
+        ...active,
+        exercises: newExs
+      }
+    });
+  },
+
+  addSetToExercise: (exerciseIndex: number) => {
+    const active = get().activeSession;
+    if (!active) return;
+    
+    const newExs = [...active.exercises];
+    const targetEx = newExs[exerciseIndex];
+    const prevSet = targetEx.sets[targetEx.sets.length - 1];
+    
+    const newSet: ExerciseSetState = {
+      setIndex: targetEx.sets.length,
+      weight: prevSet ? prevSet.weight : 135,
+      reps: prevSet ? prevSet.reps : 10,
+      isCompleted: false,
+      isWarmup: false,
+      isFailure: false,
+    };
+    
+    targetEx.sets.push(newSet);
+    set({
+      activeSession: {
+        ...active,
+        exercises: newExs
+      }
+    });
+  },
+
+  removeSetFromExercise: (exerciseIndex: number, setIndex: number) => {
+    const active = get().activeSession;
+    if (!active) return;
+    
+    const newExs = [...active.exercises];
+    const targetEx = newExs[exerciseIndex];
+    
+    targetEx.sets.splice(setIndex, 1);
+    // Re-index sets
+    targetEx.sets = targetEx.sets.map((s, i) => ({ ...s, setIndex: i }));
+    
+    set({
+      activeSession: {
+        ...active,
+        exercises: newExs
+      }
+    });
+  },
+
+  updateSet: (exerciseIndex: number, setIndex: number, fields: Partial<ExerciseSetState>) => {
+    const active = get().activeSession;
+    if (!active) return;
+    
+    const newExs = [...active.exercises];
+    const targetSet = newExs[exerciseIndex].sets[setIndex];
+    
+    newExs[exerciseIndex].sets[setIndex] = {
+      ...targetSet,
+      ...fields
+    };
+    
+    set({
+      activeSession: {
+        ...active,
+        exercises: newExs
+      }
+    });
+  },
+
+  cancelWorkout: () => {
+    const timerId = get().timerIntervalId;
+    if (timerId) clearInterval(timerId);
+    set({ activeSession: null, elapsedSeconds: 0, timerIntervalId: null });
+  },
+
+  finishWorkout: (intensityRating: number) => {
+    const active = get().activeSession;
+    const user = get().user;
+    if (!active || !user) return;
+    
+    const db = getDatabase();
+    const duration = get().elapsedSeconds;
+    
+    // Stop Timer
+    const timerId = get().timerIntervalId;
+    if (timerId) clearInterval(timerId);
+    
+    // Calculate total volume
+    let totalVolume = 0;
+    active.exercises.forEach(ex => {
+      ex.sets.forEach(set => {
+        if (set.isCompleted) {
+          totalVolume += set.weight * set.reps;
+        }
+      });
+    });
+    
+    // 1. Save WorkoutSession to SQLite
+    const completedAt = new Date().toISOString();
+    const sessionRes = db.runSync(
+      `INSERT INTO WorkoutSession (user_id, template_id, name, duration_seconds, volume, intensity_rating, completed_at) 
+       VALUES (?, ?, ?, ?, ?, ?, ?);`,
+      [user.id, active.templateId, active.name, duration, totalVolume, intensityRating, completedAt]
+    );
+    const sessionId = sessionRes.lastInsertRowId;
+    
+    // Update last_performed_at for template
+    if (active.templateId) {
+      db.runSync(
+        'UPDATE WorkoutTemplate SET last_performed_at = ? WHERE id = ?;',
+        [completedAt, active.templateId]
+      );
+    }
+    
+    // PR Check list
+    const prList: { exerciseName: string; weight: number; reps: number; isNew: boolean }[] = [];
+    let prCount = 0;
+    
+    // 2. Save Exercises and Sets
+    active.exercises.forEach((ex, exOrder) => {
+      const weRes = db.runSync(
+        'INSERT INTO WorkoutExercise (workout_session_id, exercise_id, order_index) VALUES (?, ?, ?);',
+        [sessionId, ex.exerciseId, exOrder]
+      );
+      const weId = weRes.lastInsertRowId;
+      
+      let maxWeightInSession = 0;
+      let maxRepsForMaxWeight = 0;
+      
+      ex.sets.forEach(set => {
+        db.runSync(
+          `INSERT INTO ExerciseSet (workout_exercise_id, set_index, weight, reps, is_completed, is_warmup, is_failure)
+           VALUES (?, ?, ?, ?, ?, ?, ?);`,
+          [weId, set.setIndex, set.weight, set.reps, set.isCompleted ? 1 : 0, set.isWarmup ? 1 : 0, set.isFailure ? 1 : 0]
+        );
+        
+        if (set.isCompleted && set.weight > maxWeightInSession) {
+          maxWeightInSession = set.weight;
+          maxRepsForMaxWeight = set.reps;
+        }
+      });
+      
+      // 3. Detect PRs
+      if (maxWeightInSession > 0) {
+        const prevPr = db.getFirstSync<any>(
+          'SELECT weight FROM PersonalRecord WHERE user_id = ? AND exercise_id = ? ORDER BY weight DESC LIMIT 1;',
+          [user.id, ex.exerciseId]
+        );
+        
+        const isNewPr = !prevPr || maxWeightInSession > prevPr.weight;
+        if (isNewPr) {
+          db.runSync(
+            'INSERT INTO PersonalRecord (user_id, exercise_id, weight, reps, achieved_at) VALUES (?, ?, ?, ?, ?);',
+            [user.id, ex.exerciseId, maxWeightInSession, maxRepsForMaxWeight, completedAt]
+          );
+          prCount++;
+          prList.push({ exerciseName: ex.name, weight: maxWeightInSession, reps: maxRepsForMaxWeight, isNew: true });
+        } else {
+          prList.push({ exerciseName: ex.name, weight: maxWeightInSession, reps: maxRepsForMaxWeight, isNew: false });
+        }
+      }
+    });
+    
+    // Set completed metrics
+    set({
+      recentCompletedMetrics: {
+        durationSeconds: duration,
+        totalVolume,
+        newPrCount: prCount,
+        newPrList: prList,
+        intensityRating,
+      },
+      activeSession: null,
+      elapsedSeconds: 0,
+      timerIntervalId: null,
+    });
+  },
+
+  getHeatmapData: () => {
+    // Returns completed workouts inside the last 30 days
+    const db = getDatabase();
+    const user = get().user;
+    if (!user) return Array(30).fill(0);
+    
+    const sessions = db.getAllSync<any>(`
+      SELECT date(completed_at) as c_date, count(*) as count
+      FROM WorkoutSession
+      WHERE user_id = ? AND completed_at IS NOT NULL AND completed_at >= date('now', '-30 days')
+      GROUP BY c_date;
+    `, [user.id]);
+    
+    // Map last 30 days
+    const result = [];
+    const dateMap = new Map(sessions.map(s => [s.c_date, Math.min(s.count, 4)]));
+    
+    for (let i = 29; i >= 0; i--) {
+      const d = new Date();
+      d.setDate(d.getDate() - i);
+      const dStr = d.toISOString().split('T')[0];
+      result.push(dateMap.get(dStr) || 0);
+    }
+    
+    return result;
+  },
+
+  getHistory: () => {
+    const db = getDatabase();
+    const user = get().user;
+    if (!user) return [];
+    
+    return db.getAllSync<any>(`
+      SELECT id, name, duration_seconds, volume, intensity_rating, completed_at
+      FROM WorkoutSession
+      WHERE user_id = ? AND completed_at IS NOT NULL
+      ORDER BY completed_at DESC;
+    `, [user.id]);
+  },
+
+  getExercises: () => {
+    const db = getDatabase();
+    return db.getAllSync<any>('SELECT * FROM Exercise ORDER BY category ASC, name ASC;');
+  },
+
+  addCustomExercise: (name: string, category: string) => {
+    const db = getDatabase();
+    db.runSync(
+      "INSERT INTO Exercise (name, category, icon_name, is_custom) VALUES (?, ?, 'fitness_center', 1);",
+      [name, category]
+    );
+  },
+
+  getPersonalRecords: () => {
+    const db = getDatabase();
+    const user = get().user;
+    if (!user) return [];
+    
+    return db.getAllSync<any>(`
+      SELECT pr.id, e.name as exercise_name, pr.weight, pr.reps, pr.achieved_at
+      FROM PersonalRecord pr
+      JOIN Exercise e ON pr.exercise_id = e.id
+      WHERE pr.user_id = ?
+      ORDER BY pr.achieved_at DESC;
+    `, [user.id]);
+  }
+}));

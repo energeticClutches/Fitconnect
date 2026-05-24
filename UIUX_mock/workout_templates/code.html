@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Workout Templates - FitConnect</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "on-tertiary-container": "#646464",
+                        "on-secondary": "#303030",
+                        "on-surface-variant": "#c5c9ac",
+                        "on-primary-fixed": "#171e00",
+                        "outline": "#8f9378",
+                        "on-surface": "#e5e2e1",
+                        "primary-container": "#caf300",
+                        "on-tertiary": "#303030",
+                        "surface-tint": "#b0d500",
+                        "inverse-surface": "#e5e2e1",
+                        "inverse-primary": "#536600",
+                        "on-tertiary-fixed-variant": "#474747",
+                        "tertiary-fixed-dim": "#c6c6c6",
+                        "outline-variant": "#444932",
+                        "primary-fixed": "#caf300",
+                        "on-primary-fixed-variant": "#3e4c00",
+                        "surface": "#131313",
+                        "secondary-container": "#474746",
+                        "on-tertiary-fixed": "#1b1b1b",
+                        "secondary-fixed": "#e5e2e1",
+                        "on-error": "#690005",
+                        "surface-bright": "#393939",
+                        "primary-fixed-dim": "#b0d500",
+                        "surface-variant": "#353534",
+                        "error": "#ffb4ab",
+                        "background": "#131313",
+                        "on-primary-container": "#596c00",
+                        "secondary": "#c8c6c5",
+                        "surface-container-low": "#1c1b1b",
+                        "on-background": "#e5e2e1",
+                        "surface-container": "#201f1f",
+                        "secondary-fixed-dim": "#c8c6c5",
+                        "on-secondary-fixed": "#1b1b1c",
+                        "inverse-on-surface": "#313030",
+                        "tertiary": "#ffffff",
+                        "on-secondary-container": "#b7b5b4",
+                        "surface-container-lowest": "#0e0e0e",
+                        "primary": "#ffffff",
+                        "on-secondary-fixed-variant": "#474746",
+                        "on-primary": "#2a3400",
+                        "surface-container-highest": "#353534",
+                        "on-error-container": "#ffdad6",
+                        "surface-dim": "#131313",
+                        "tertiary-container": "#e2e2e2",
+                        "tertiary-fixed": "#e2e2e2",
+                        "surface-container-high": "#2a2a2a",
+                        "error-container": "#93000a"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.25rem",
+                        "lg": "0.5rem",
+                        "xl": "0.75rem",
+                        "full": "9999px"
+                    },
+                    "spacing": {
+                        "margin-mobile": "20px",
+                        "sm": "16px",
+                        "md": "24px",
+                        "touch-target": "56px",
+                        "gutter": "16px",
+                        "base": "4px",
+                        "xs": "8px",
+                        "lg": "32px",
+                        "xl": "48px"
+                    },
+                    "fontFamily": {
+                        "label-md": ["Inter"],
+                        "label-sm": ["Inter"],
+                        "headline-md": ["Inter"],
+                        "body-md": ["Inter"],
+                        "body-lg": ["Inter"],
+                        "headline-lg-mobile": ["Inter"],
+                        "display-lg": ["Inter"],
+                        "headline-lg": ["Inter"]
+                    },
+                    "fontSize": {
+                        "label-md": ["14px", { "lineHeight": "20px", "letterSpacing": "0.02em", "fontWeight": "600" }],
+                        "label-sm": ["12px", { "lineHeight": "16px", "letterSpacing": "0.05em", "fontWeight": "500" }],
+                        "headline-md": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+                        "body-md": ["16px", { "lineHeight": "24px", "letterSpacing": "0em", "fontWeight": "400" }],
+                        "body-lg": ["18px", { "lineHeight": "28px", "letterSpacing": "0em", "fontWeight": "400" }],
+                        "headline-lg-mobile": ["28px", { "lineHeight": "36px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+                        "display-lg": ["48px", { "lineHeight": "56px", "letterSpacing": "-0.04em", "fontWeight": "800" }],
+                        "headline-lg": ["32px", { "lineHeight": "40px", "letterSpacing": "-0.02em", "fontWeight": "700" }]
+                    }
+                }
+            }
+        }
+    </script>
+<style>
+        .glass-card {
+            background: rgba(30, 30, 30, 0.6);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        .search-input:focus-within {
+            border-color: #caf300;
+            box-shadow: 0 0 0 1px #caf300;
+        }
+
+        .template-card {
+            transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.2s ease, box-shadow 0.2s ease;
+        }
+
+        .template-card:active {
+            transform: scale(0.98);
+            border-color: rgba(202, 243, 0, 0.5);
+            box-shadow: 0 0 15px rgba(202, 243, 0, 0.15);
+        }
+        
+        /* Hide scrollbar for clean look */
+        ::-webkit-scrollbar {
+            width: 0px;
+            background: transparent;
+        }
+    </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-background text-on-background min-h-screen font-body-md antialiased selection:bg-primary-container selection:text-on-primary-container pb-[80px]">
+<!-- Top App Bar -->
+<header class="fixed top-0 left-0 w-full z-50 bg-surface/80 dark:bg-surface/80 backdrop-blur-xl border-b border-white/10 flex justify-between items-center h-[56px] px-margin-mobile">
+<div class="flex items-center gap-sm">
+<div class="w-8 h-8 rounded-full bg-surface-container overflow-hidden border border-white/10">
+<img alt="User Avatar" class="w-full h-full object-cover" data-alt="A close-up portrait of a fit young woman with a determined expression. Soft, dramatic lighting typical of a high-end fitness studio. The background is a blurred dark grey, perfectly matching a futuristic, minimalistic dark mode aesthetic. The image conveys focus and technological vitality." src="https://lh3.googleusercontent.com/aida-public/AB6AXuCYAMmtLtGrYQQC9ryXYAtTcGdHHE6m0aD1l5fSk0P-VXUfrNYBsxTfyVtba7_dZPfmn0fAjYfA3uhOoMcdBtM67ZQT3SjOSft52zpC0DLf4ASyIKzUFyPTWCCDMMom81qgykL7XY-sOyxbErDtx-lQkATn-R2U3z9VMT2OchtzJNtvg_pr6WIqLFUxQ49dp5iI_fxUPF-tgBYPGMz0jjSN8V-2Oc8aWeteaDSogvWkufUoMgu5K4dEHMZH4lagLtq_PflRLsCasQ8"/>
+</div>
+<h1 class="font-headline-lg-mobile text-headline-lg-mobile font-bold tracking-tighter text-primary dark:text-primary">FitConnect</h1>
+</div>
+<button class="text-primary-container dark:text-primary-container hover:opacity-80 transition-opacity active:scale-95 duration-150 p-2 rounded-full">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 0;">notifications</span>
+</button>
+</header>
+<!-- Main Content Canvas -->
+<main class="pt-[88px] px-margin-mobile max-w-lg mx-auto">
+<!-- Header Section -->
+<div class="mb-lg">
+<h2 class="font-headline-md text-headline-md mb-xs">Workout Templates</h2>
+<p class="font-body-md text-on-surface-variant">Select a template or start fresh.</p>
+</div>
+<!-- Search Bar -->
+<div class="mb-lg relative search-input rounded-lg overflow-hidden bg-[#121212] border border-white/10 transition-colors">
+<div class="absolute inset-y-0 left-0 pl-sm flex items-center pointer-events-none">
+<span class="material-symbols-outlined text-on-surface-variant">search</span>
+</div>
+<input class="w-full h-[56px] bg-transparent border-none text-on-surface placeholder:text-on-surface-variant font-body-md pl-xl pr-sm focus:ring-0" placeholder="Search templates..." type="text"/>
+</div>
+<!-- Templates Grid/List -->
+<div class="flex flex-col gap-sm">
+<!-- Empty Workout -->
+<div class="template-card glass-card rounded-[16px] p-[20px] flex items-center justify-between group cursor-pointer relative overflow-hidden">
+<div class="flex items-center gap-sm z-10">
+<div class="w-12 h-12 rounded-full bg-[#121212] flex items-center justify-center border border-white/10 group-hover:border-primary-container/50 transition-colors">
+<span class="material-symbols-outlined text-primary-container">add</span>
+</div>
+<div>
+<h3 class="font-label-md text-label-md text-on-surface">Empty Workout</h3>
+<p class="font-label-sm text-label-sm text-on-surface-variant mt-1">Start from scratch</p>
+</div>
+</div>
+<button class="h-[40px] px-sm bg-primary-container text-[#000000] rounded-lg font-label-md text-label-md z-10 active:scale-95 transition-transform flex items-center gap-2">
+<span class="material-symbols-outlined text-[18px]">play_arrow</span>
+                    Start
+                </button>
+</div>
+<!-- Push Day -->
+<div class="template-card glass-card rounded-[16px] p-[20px] flex items-center justify-between group cursor-pointer">
+<div class="flex items-center gap-sm">
+<div class="w-12 h-12 rounded-full bg-[#121212] flex items-center justify-center border border-white/10 group-hover:border-primary-container/50 transition-colors">
+<span class="material-symbols-outlined text-primary-container">fitness_center</span>
+</div>
+<div>
+<h3 class="font-label-md text-label-md text-on-surface">Push Day</h3>
+<p class="font-label-sm text-label-sm text-on-surface-variant mt-1">Last performed: 2 days ago</p>
+</div>
+</div>
+<button class="w-10 h-10 rounded-full border-[1.5px] border-[#1E1E1E] text-white flex items-center justify-center group-hover:border-primary-container transition-colors">
+<span class="material-symbols-outlined">play_arrow</span>
+</button>
+</div>
+<!-- Pull Day -->
+<div class="template-card glass-card rounded-[16px] p-[20px] flex items-center justify-between group cursor-pointer">
+<div class="flex items-center gap-sm">
+<div class="w-12 h-12 rounded-full bg-[#121212] flex items-center justify-center border border-white/10 group-hover:border-primary-container/50 transition-colors">
+<span class="material-symbols-outlined text-primary-container">sports_gymnastics</span>
+</div>
+<div>
+<h3 class="font-label-md text-label-md text-on-surface">Pull Day</h3>
+<p class="font-label-sm text-label-sm text-on-surface-variant mt-1">Last performed: 4 days ago</p>
+</div>
+</div>
+<button class="w-10 h-10 rounded-full border-[1.5px] border-[#1E1E1E] text-white flex items-center justify-center group-hover:border-primary-container transition-colors">
+<span class="material-symbols-outlined">play_arrow</span>
+</button>
+</div>
+<!-- Legs -->
+<div class="template-card glass-card rounded-[16px] p-[20px] flex items-center justify-between group cursor-pointer">
+<div class="flex items-center gap-sm">
+<div class="w-12 h-12 rounded-full bg-[#121212] flex items-center justify-center border border-white/10 group-hover:border-primary-container/50 transition-colors">
+<span class="material-symbols-outlined text-primary-container">directions_run</span>
+</div>
+<div>
+<h3 class="font-label-md text-label-md text-on-surface">Legs</h3>
+<p class="font-label-sm text-label-sm text-on-surface-variant mt-1">Last performed: 6 days ago</p>
+</div>
+</div>
+<button class="w-10 h-10 rounded-full border-[1.5px] border-[#1E1E1E] text-white flex items-center justify-center group-hover:border-primary-container transition-colors">
+<span class="material-symbols-outlined">play_arrow</span>
+</button>
+</div>
+<!-- Upper/Lower -->
+<div class="template-card glass-card rounded-[16px] p-[20px] flex items-center justify-between group cursor-pointer">
+<div class="flex items-center gap-sm">
+<div class="w-12 h-12 rounded-full bg-[#121212] flex items-center justify-center border border-white/10 group-hover:border-primary-container/50 transition-colors">
+<span class="material-symbols-outlined text-primary-container">swap_vert</span>
+</div>
+<div>
+<h3 class="font-label-md text-label-md text-on-surface">Upper / Lower</h3>
+<p class="font-label-sm text-label-sm text-on-surface-variant mt-1">Last performed: 1 week ago</p>
+</div>
+</div>
+<button class="w-10 h-10 rounded-full border-[1.5px] border-[#1E1E1E] text-white flex items-center justify-center group-hover:border-primary-container transition-colors">
+<span class="material-symbols-outlined">play_arrow</span>
+</button>
+</div>
+</div>
+</main>
+<!-- Bottom Nav Bar -->
+<nav class="fixed bottom-0 left-0 w-full z-50 rounded-t-xl bg-surface/90 dark:bg-surface/90 backdrop-blur-xl border-t border-white/10 shadow-[0_-4px_20px_rgba(202,243,0,0.05)] flex justify-around items-center h-touch-target px-margin-mobile pb-safe md:hidden">
+<button class="flex flex-col items-center justify-center text-on-surface-variant hover:text-primary transition-colors active:scale-90 duration-200 w-16">
+<span class="material-symbols-outlined mb-1 text-[24px]">home</span>
+<span class="font-label-sm text-label-sm uppercase tracking-widest text-[10px]">Home</span>
+</button>
+<button class="flex flex-col items-center justify-center text-primary-container drop-shadow-[0_0_8px_rgba(202,243,0,0.4)] hover:text-primary transition-colors active:scale-90 duration-200 w-16">
+<span class="material-symbols-outlined mb-1 text-[24px]" style="font-variation-settings: 'FILL' 1;">fitness_center</span>
+<span class="font-label-sm text-label-sm uppercase tracking-widest text-[10px]">Workouts</span>
+</button>
+<button class="flex flex-col items-center justify-center text-on-surface-variant hover:text-primary transition-colors active:scale-90 duration-200 w-16">
+<span class="material-symbols-outlined mb-1 text-[24px]">monitoring</span>
+<span class="font-label-sm text-label-sm uppercase tracking-widest text-[10px]">Analytics</span>
+</button>
+<button class="flex flex-col items-center justify-center text-on-surface-variant hover:text-primary transition-colors active:scale-90 duration-200 w-16">
+<span class="material-symbols-outlined mb-1 text-[24px]">person</span>
+<span class="font-label-sm text-label-sm uppercase tracking-widest text-[10px]">Profile</span>
+</button>
+</nav>
+<script>
+        // Simple haptic feedback simulation for buttons and cards
+        document.querySelectorAll('button, .template-card').forEach(el => {
+            el.addEventListener('pointerdown', () => {
+                if (navigator.vibrate) {
+                    navigator.vibrate(10); // Light haptic tap
+                }
+            });
+        });
+    </script>
+</body></html>

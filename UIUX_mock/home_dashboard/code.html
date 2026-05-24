@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>FitConnect - Home Dashboard</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+          darkMode: "class",
+          theme: {
+            extend: {
+              "colors": {
+                      "on-tertiary-container": "#646464",
+                      "on-secondary": "#303030",
+                      "on-surface-variant": "#c5c9ac",
+                      "on-primary-fixed": "#171e00",
+                      "outline": "#8f9378",
+                      "on-surface": "#e5e2e1",
+                      "primary-container": "#caf300",
+                      "on-tertiary": "#303030",
+                      "surface-tint": "#b0d500",
+                      "inverse-surface": "#e5e2e1",
+                      "inverse-primary": "#536600",
+                      "on-tertiary-fixed-variant": "#474747",
+                      "tertiary-fixed-dim": "#c6c6c6",
+                      "outline-variant": "#444932",
+                      "primary-fixed": "#caf300",
+                      "on-primary-fixed-variant": "#3e4c00",
+                      "surface": "#131313",
+                      "secondary-container": "#474746",
+                      "on-tertiary-fixed": "#1b1b1b",
+                      "secondary-fixed": "#e5e2e1",
+                      "on-error": "#690005",
+                      "surface-bright": "#393939",
+                      "primary-fixed-dim": "#b0d500",
+                      "surface-variant": "#353534",
+                      "error": "#ffb4ab",
+                      "background": "#131313",
+                      "on-primary-container": "#596c00",
+                      "secondary": "#c8c6c5",
+                      "surface-container-low": "#1c1b1b",
+                      "on-background": "#e5e2e1",
+                      "surface-container": "#201f1f",
+                      "secondary-fixed-dim": "#c8c6c5",
+                      "on-secondary-fixed": "#1b1b1c",
+                      "inverse-on-surface": "#313030",
+                      "tertiary": "#ffffff",
+                      "on-secondary-container": "#b7b5b4",
+                      "surface-container-lowest": "#0e0e0e",
+                      "primary": "#ffffff",
+                      "on-secondary-fixed-variant": "#474746",
+                      "on-primary": "#2a3400",
+                      "surface-container-highest": "#353534",
+                      "on-error-container": "#ffdad6",
+                      "surface-dim": "#131313",
+                      "tertiary-container": "#e2e2e2",
+                      "tertiary-fixed": "#e2e2e2",
+                      "surface-container-high": "#2a2a2a",
+                      "error-container": "#93000a"
+              },
+              "borderRadius": {
+                      "DEFAULT": "0.25rem",
+                      "lg": "0.5rem",
+                      "xl": "0.75rem",
+                      "full": "9999px"
+              },
+              "spacing": {
+                      "margin-mobile": "20px",
+                      "sm": "16px",
+                      "md": "24px",
+                      "touch-target": "56px",
+                      "gutter": "16px",
+                      "base": "4px",
+                      "xs": "8px",
+                      "lg": "32px",
+                      "xl": "48px"
+              },
+              "fontFamily": {
+                      "label-md": [
+                              "Inter"
+                      ],
+                      "label-sm": [
+                              "Inter"
+                      ],
+                      "headline-md": [
+                              "Inter"
+                      ],
+                      "body-md": [
+                              "Inter"
+                      ],
+                      "body-lg": [
+                              "Inter"
+                      ],
+                      "headline-lg-mobile": [
+                              "Inter"
+                      ],
+                      "display-lg": [
+                              "Inter"
+                      ],
+                      "headline-lg": [
+                              "Inter"
+                      ]
+              },
+              "fontSize": {
+                      "label-md": [
+                              "14px",
+                              {
+                                      "lineHeight": "20px",
+                                      "letterSpacing": "0.02em",
+                                      "fontWeight": "600"
+                              }
+                      ],
+                      "label-sm": [
+                              "12px",
+                              {
+                                      "lineHeight": "16px",
+                                      "letterSpacing": "0.05em",
+                                      "fontWeight": "500"
+                              }
+                      ],
+                      "headline-md": [
+                              "24px",
+                              {
+                                      "lineHeight": "32px",
+                                      "letterSpacing": "-0.01em",
+                                      "fontWeight": "600"
+                              }
+                      ],
+                      "body-md": [
+                              "16px",
+                              {
+                                      "lineHeight": "24px",
+                                      "letterSpacing": "0em",
+                                      "fontWeight": "400"
+                              }
+                      ],
+                      "body-lg": [
+                              "18px",
+                              {
+                                      "lineHeight": "28px",
+                                      "letterSpacing": "0em",
+                                      "fontWeight": "400"
+                              }
+                      ],
+                      "headline-lg-mobile": [
+                              "28px",
+                              {
+                                      "lineHeight": "36px",
+                                      "letterSpacing": "-0.02em",
+                                      "fontWeight": "700"
+                              }
+                      ],
+                      "display-lg": [
+                              "48px",
+                              {
+                                      "lineHeight": "56px",
+                                      "letterSpacing": "-0.04em",
+                                      "fontWeight": "800"
+                              }
+                      ],
+                      "headline-lg": [
+                              "32px",
+                              {
+                                      "lineHeight": "40px",
+                                      "letterSpacing": "-0.02em",
+                                      "fontWeight": "700"
+                              }
+                      ]
+              }
+      },
+          },
+        }
+    </script>
+<style>
+        body {
+            background-color: #000000;
+            color: #e5e2e1;
+            font-family: 'Inter', sans-serif;
+            -webkit-font-smoothing: antialiased;
+        }
+        .glass-card {
+            background-color: #1E1E1E;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 16px;
+        }
+        .neon-glow {
+            box-shadow: 0 0 15px rgba(202, 243, 0, 0.15);
+        }
+        /* Heatmap Specific */
+        .heatmap-cell {
+            width: 12px;
+            height: 12px;
+            border-radius: 2px;
+            background-color: #353534; /* surface-variant */
+            transition: all 0.2s ease;
+        }
+        .heatmap-cell.level-1 { background-color: rgba(202, 243, 0, 0.2); }
+        .heatmap-cell.level-2 { background-color: rgba(202, 243, 0, 0.5); }
+        .heatmap-cell.level-3 { background-color: rgba(202, 243, 0, 0.8); }
+        .heatmap-cell.level-4 { background-color: #caf300; box-shadow: 0 0 8px rgba(202, 243, 0, 0.4); }
+        
+        .heatmap-cell:hover {
+            transform: scale(1.2);
+            z-index: 10;
+        }
+    </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="pb-[140px] pt-[80px]"> <!-- Padding for top/bottom navs -->
+<!-- TopAppBar -->
+<header class="fixed top-0 left-0 w-full z-50 bg-surface/80 dark:bg-surface/80 backdrop-blur-xl border-b border-white/10 flex justify-between items-center h-[56px] px-margin-mobile">
+<div class="flex items-center gap-xs">
+<img alt="User Profile Avatar" class="w-8 h-8 rounded-full border border-white/10" data-alt="A futuristic, high-contrast headshot of a young fitness enthusiast against a dark matte background. The lighting is dramatic, with a subtle neon lime rim light highlighting the jawline. The overall aesthetic is highly technical, premium, and evocative of a high-end digital fitness app." src="https://lh3.googleusercontent.com/aida-public/AB6AXuC6fMPtOZbgHvEYAWU8xB7XOO9_T5CHHxbabLvf_-xAEY9zD5JlPazWvyhdozoBiFui7_VPZX3TIQ7c7KyYHmsU7JTdn13kP3mECJ8UEk8hU1zI2PFstsBPLGANbrJDRODgbT-yaWeBKYSU2G-Q26jRWHD4WyYHpN8zJg_hHt9D0PVcAvqqaIwAAy0FCJk5bLxxZjWnfVikaTe7sdKfPR33S-KNNW76ULk6HLJH7oOoLdErfUIDAWuRtR2VYOjK4yYh5Pv08M7Nb4k"/>
+<div>
+<p class="font-label-sm text-label-sm text-on-surface-variant">Good morning,</p>
+<h1 class="font-headline-md text-headline-md text-primary-container font-bold tracking-tighter">Alex</h1>
+</div>
+</div>
+<button class="h-touch-target w-touch-target flex items-center justify-end text-primary-container hover:opacity-80 active:scale-95 transition-all duration-150">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">notifications</span>
+</button>
+</header>
+<main class="px-margin-mobile space-y-lg max-w-2xl mx-auto">
+<!-- Consistency Heatmap -->
+<section class="glass-card p-margin-mobile relative overflow-hidden">
+<div class="flex justify-between items-center mb-sm">
+<h2 class="font-headline-md text-headline-md font-bold">Consistency</h2>
+<span class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest">Last 30 Days</span>
+</div>
+<div class="flex gap-[4px] flex-wrap" id="heatmap-container">
+<!-- Javascript will populate this to ensure standard grid look -->
+<script>
+                    const container = document.getElementById('heatmap-container');
+                    const levels = [0, 0, 1, 0, 2, 3, 0, 4, 1, 0, 0, 2, 3, 0, 1, 0, 0, 4, 3, 2, 0, 0, 1, 2, 0, 0, 3, 4, 2, 1];
+                    levels.forEach(level => {
+                        const cell = document.createElement('div');
+                        cell.className = `heatmap-cell ${level > 0 ? 'level-' + level : ''}`;
+                        container.appendChild(cell);
+                    });
+                </script>
+</div>
+</section>
+<!-- Recent PR -->
+<section class="glass-card p-margin-mobile border-primary-container/30 neon-glow relative overflow-hidden group hover:scale-[0.98] transition-transform duration-200 cursor-pointer">
+<div class="absolute -right-10 -top-10 opacity-10 transform rotate-12 group-hover:scale-110 transition-transform">
+<span class="material-symbols-outlined text-[120px] text-primary-container" style="font-variation-settings: 'FILL' 1;">emoji_events</span>
+</div>
+<div class="flex items-center gap-xs mb-xs">
+<span class="material-symbols-outlined text-primary-container">star</span>
+<span class="font-label-sm text-label-sm text-primary-container uppercase tracking-widest">New Personal Record</span>
+</div>
+<h3 class="font-headline-lg-mobile text-headline-lg-mobile font-bold tracking-tighter text-primary">Bench Press</h3>
+<p class="font-display-lg text-display-lg font-extrabold text-primary-container mt-xs drop-shadow-[0_0_10px_rgba(202,243,0,0.3)]">225 <span class="font-headline-md text-headline-md text-on-surface-variant font-normal">lbs</span></p>
+</section>
+<!-- Weekly Summary Bento -->
+<section class="grid grid-cols-2 gap-gutter">
+<div class="glass-card p-sm flex flex-col justify-center items-center text-center">
+<span class="material-symbols-outlined text-on-surface-variant mb-xs">timer</span>
+<p class="font-headline-md text-headline-md font-bold">4.2</p>
+<p class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest">Hours</p>
+</div>
+<div class="glass-card p-sm flex flex-col justify-center items-center text-center">
+<span class="material-symbols-outlined text-on-surface-variant mb-xs">fitness_center</span>
+<p class="font-headline-md text-headline-md font-bold">12k</p>
+<p class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest">Vol (lbs)</p>
+</div>
+<div class="glass-card p-sm flex flex-col justify-center items-center text-center col-span-2">
+<div class="flex items-center gap-sm">
+<div class="w-12 h-12 rounded-full bg-surface-variant flex items-center justify-center">
+<span class="material-symbols-outlined text-primary-container">local_fire_department</span>
+</div>
+<div class="text-left">
+<p class="font-headline-md text-headline-md font-bold">5 Workouts</p>
+<p class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest">This Week</p>
+</div>
+</div>
+</div>
+</section>
+</main>
+<!-- FAB -->
+<div class="fixed bottom-[80px] left-0 w-full flex justify-center z-40 pointer-events-none px-margin-mobile">
+<button class="pointer-events-auto w-full max-w-sm h-touch-target bg-primary-container text-on-primary-fixed font-label-md text-label-md uppercase tracking-widest rounded-xl flex justify-center items-center gap-xs shadow-[0_0_20px_rgba(202,243,0,0.3)] hover:scale-[1.02] active:scale-95 transition-all duration-200 group">
+<span class="material-symbols-outlined group-hover:animate-pulse">play_arrow</span>
+            START WORKOUT
+        </button>
+</div>
+<!-- BottomNavBar -->
+<nav class="fixed bottom-0 left-0 w-full z-50 rounded-t-xl bg-surface/90 dark:bg-surface/90 backdrop-blur-xl border-t border-white/10 shadow-[0_-4px_20px_rgba(202,243,0,0.05)] flex justify-around items-center h-touch-target px-margin-mobile pb-safe md:hidden">
+<button class="flex flex-col items-center justify-center text-primary-container drop-shadow-[0_0_8px_rgba(202,243,0,0.4)] active:scale-90 transition-transform duration-200 hover:text-primary transition-colors">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">home</span>
+<span class="font-label-sm text-label-sm uppercase tracking-widest mt-1 hidden">Home</span>
+</button>
+<button class="flex flex-col items-center justify-center text-on-surface-variant active:scale-90 transition-transform duration-200 hover:text-primary transition-colors">
+<span class="material-symbols-outlined">fitness_center</span>
+<span class="font-label-sm text-label-sm uppercase tracking-widest mt-1 hidden">Workouts</span>
+</button>
+<button class="flex flex-col items-center justify-center text-on-surface-variant active:scale-90 transition-transform duration-200 hover:text-primary transition-colors">
+<span class="material-symbols-outlined">monitoring</span>
+<span class="font-label-sm text-label-sm uppercase tracking-widest mt-1 hidden">Analytics</span>
+</button>
+<button class="flex flex-col items-center justify-center text-on-surface-variant active:scale-90 transition-transform duration-200 hover:text-primary transition-colors">
+<span class="material-symbols-outlined">person</span>
+<span class="font-label-sm text-label-sm uppercase tracking-widest mt-1 hidden">Profile</span>
+</button>
+</nav>
+<script>
+        // Simple haptic feedback simulation for buttons
+        document.querySelectorAll('button').forEach(btn => {
+            btn.addEventListener('click', () => {
+                if(navigator.vibrate) navigator.vibrate(10);
+            });
+        });
+    </script>
+</body></html>

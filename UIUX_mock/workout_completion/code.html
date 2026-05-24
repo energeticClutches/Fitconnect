@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Workout Completion - FitConnect</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            "colors": {
+                    "on-tertiary-container": "#646464",
+                    "on-secondary": "#303030",
+                    "on-surface-variant": "#c5c9ac",
+                    "on-primary-fixed": "#171e00",
+                    "outline": "#8f9378",
+                    "on-surface": "#e5e2e1",
+                    "primary-container": "#caf300",
+                    "on-tertiary": "#303030",
+                    "surface-tint": "#b0d500",
+                    "inverse-surface": "#e5e2e1",
+                    "inverse-primary": "#536600",
+                    "on-tertiary-fixed-variant": "#474747",
+                    "tertiary-fixed-dim": "#c6c6c6",
+                    "outline-variant": "#444932",
+                    "primary-fixed": "#caf300",
+                    "on-primary-fixed-variant": "#3e4c00",
+                    "surface": "#131313",
+                    "secondary-container": "#474746",
+                    "on-tertiary-fixed": "#1b1b1b",
+                    "secondary-fixed": "#e5e2e1",
+                    "on-error": "#690005",
+                    "surface-bright": "#393939",
+                    "primary-fixed-dim": "#b0d500",
+                    "surface-variant": "#353534",
+                    "error": "#ffb4ab",
+                    "background": "#131313",
+                    "on-primary-container": "#596c00",
+                    "secondary": "#c8c6c5",
+                    "surface-container-low": "#1c1b1b",
+                    "on-background": "#e5e2e1",
+                    "surface-container": "#201f1f",
+                    "secondary-fixed-dim": "#c8c6c5",
+                    "on-secondary-fixed": "#1b1b1c",
+                    "inverse-on-surface": "#313030",
+                    "tertiary": "#ffffff",
+                    "on-secondary-container": "#b7b5b4",
+                    "surface-container-lowest": "#0e0e0e",
+                    "primary": "#ffffff",
+                    "on-secondary-fixed-variant": "#474746",
+                    "on-primary": "#2a3400",
+                    "surface-container-highest": "#353534",
+                    "on-error-container": "#ffdad6",
+                    "surface-dim": "#131313",
+                    "tertiary-container": "#e2e2e2",
+                    "tertiary-fixed": "#e2e2e2",
+                    "surface-container-high": "#2a2a2a",
+                    "error-container": "#93000a"
+            },
+            "borderRadius": {
+                    "DEFAULT": "0.25rem",
+                    "lg": "0.5rem",
+                    "xl": "0.75rem",
+                    "full": "9999px"
+            },
+            "spacing": {
+                    "margin-mobile": "20px",
+                    "sm": "16px",
+                    "md": "24px",
+                    "touch-target": "56px",
+                    "gutter": "16px",
+                    "base": "4px",
+                    "xs": "8px",
+                    "lg": "32px",
+                    "xl": "48px"
+            },
+            "fontFamily": {
+                    "label-md": [
+                            "Inter"
+                    ],
+                    "label-sm": [
+                            "Inter"
+                    ],
+                    "headline-md": [
+                            "Inter"
+                    ],
+                    "body-md": [
+                            "Inter"
+                    ],
+                    "body-lg": [
+                            "Inter"
+                    ],
+                    "headline-lg-mobile": [
+                            "Inter"
+                    ],
+                    "display-lg": [
+                            "Inter"
+                    ],
+                    "headline-lg": [
+                            "Inter"
+                    ]
+            },
+            "fontSize": {
+                    "label-md": [
+                            "14px",
+                            {
+                                    "lineHeight": "20px",
+                                    "letterSpacing": "0.02em",
+                                    "fontWeight": "600"
+                            }
+                    ],
+                    "label-sm": [
+                            "12px",
+                            {
+                                    "lineHeight": "16px",
+                                    "letterSpacing": "0.05em",
+                                    "fontWeight": "500"
+                            }
+                    ],
+                    "headline-md": [
+                            "24px",
+                            {
+                                    "lineHeight": "32px",
+                                    "letterSpacing": "-0.01em",
+                                    "fontWeight": "600"
+                            }
+                    ],
+                    "body-md": [
+                            "16px",
+                            {
+                                    "lineHeight": "24px",
+                                    "letterSpacing": "0em",
+                                    "fontWeight": "400"
+                            }
+                    ],
+                    "body-lg": [
+                            "18px",
+                            {
+                                    "lineHeight": "28px",
+                                    "letterSpacing": "0em",
+                                    "fontWeight": "400"
+                            }
+                    ],
+                    "headline-lg-mobile": [
+                            "28px",
+                            {
+                                    "lineHeight": "36px",
+                                    "letterSpacing": "-0.02em",
+                                    "fontWeight": "700"
+                            }
+                    ],
+                    "display-lg": [
+                            "48px",
+                            {
+                                    "lineHeight": "56px",
+                                    "letterSpacing": "-0.04em",
+                                    "fontWeight": "800"
+                            }
+                    ],
+                    "headline-lg": [
+                            "32px",
+                            {
+                                    "lineHeight": "40px",
+                                    "letterSpacing": "-0.02em",
+                                    "fontWeight": "700"
+                            }
+                    ]
+            }
+    },
+        },
+      }
+    </script>
+<style>
+        .glass-card {
+            background-color: #1E1E1E;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+        }
+        .neon-glow {
+            box-shadow: 0 0 15px rgba(202, 243, 0, 0.15);
+        }
+        .text-glow {
+            text-shadow: 0 0 8px rgba(202, 243, 0, 0.4);
+        }
+        
+        /* Confetti Animation */
+        @keyframes fall {
+            0% { transform: translateY(-10vh) rotate(0deg); opacity: 1; }
+            100% { transform: translateY(110vh) rotate(360deg); opacity: 0; }
+        }
+        .confetti {
+            position: absolute;
+            width: 8px;
+            height: 16px;
+            background-color: #caf300;
+            opacity: 0;
+            top: -10%;
+            z-index: 10;
+        }
+    </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-background text-on-background font-body-md min-h-screen overflow-x-hidden relative flex flex-col justify-between">
+<!-- Celebration Background Area -->
+<div class="absolute inset-0 pointer-events-none overflow-hidden" id="confetti-container"></div>
+<div class="relative z-20 flex flex-col min-h-screen p-margin-mobile pb-safe">
+<!-- Header Section -->
+<header class="flex flex-col items-center justify-center pt-xl pb-lg mt-lg text-center">
+<div class="w-24 h-24 rounded-full bg-primary-container/10 border-2 border-primary-container flex items-center justify-center mb-md shadow-[0_0_30px_rgba(202,243,0,0.2)]">
+<span class="material-symbols-outlined text-[48px] text-primary-container" data-icon="trophy" data-weight="fill" style="font-variation-settings: 'FILL' 1;">emoji_events</span>
+</div>
+<h1 class="font-display-lg text-display-lg text-primary mb-xs">Workout Crushed!</h1>
+<p class="font-body-lg text-body-lg text-on-surface-variant">Upper Body Power Phase</p>
+</header>
+<!-- Main Content Area - Bento Grid -->
+<main class="flex-grow w-full max-w-md mx-auto grid grid-cols-2 gap-gutter mb-xl relative z-10">
+<!-- Duration Summary -->
+<div class="glass-card rounded-xl p-md flex flex-col items-center justify-center">
+<span class="material-symbols-outlined text-primary-container mb-xs text-[28px]" data-icon="timer">timer</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest mb-1">Duration</span>
+<span class="font-headline-md text-headline-md text-primary">1h 15m</span>
+</div>
+<!-- Volume Summary -->
+<div class="glass-card rounded-xl p-md flex flex-col items-center justify-center">
+<span class="material-symbols-outlined text-primary-container mb-xs text-[28px]" data-icon="weight">fitness_center</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest mb-1">Total Volume</span>
+<span class="font-headline-md text-headline-md text-primary">12,400<span class="text-sm text-on-surface-variant font-normal">lbs</span></span>
+</div>
+<!-- PR Summary - Full Width -->
+<div class="glass-card neon-glow rounded-xl p-md col-span-2 flex flex-col items-start relative overflow-hidden">
+<div class="absolute top-0 right-0 w-32 h-32 bg-primary-container/5 rounded-full blur-2xl -mr-10 -mt-10"></div>
+<div class="flex items-center w-full justify-between mb-sm relative z-10">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary-container text-[24px]" data-icon="local_fire_department" data-weight="fill" style="font-variation-settings: 'FILL' 1;">local_fire_department</span>
+<span class="font-label-md text-label-md text-primary uppercase tracking-widest">New Personal Records</span>
+</div>
+<span class="font-headline-md text-headline-md text-primary-container text-glow">2</span>
+</div>
+<div class="w-full space-y-3 relative z-10">
+<!-- PR Item 1 -->
+<div class="flex justify-between items-center bg-surface-container/50 rounded-lg p-3 border border-white/5">
+<span class="font-body-md text-body-md text-on-surface">Barbell Bench Press</span>
+<div class="flex items-center gap-2">
+<span class="font-label-md text-label-md text-primary-container">225 lbs</span>
+<span class="text-xs bg-primary-container/20 text-primary-container px-2 py-1 rounded text-glow">+5 lbs</span>
+</div>
+</div>
+<!-- PR Item 2 -->
+<div class="flex justify-between items-center bg-surface-container/50 rounded-lg p-3 border border-white/5">
+<span class="font-body-md text-body-md text-on-surface">Incline Dumbbell Press</span>
+<div class="flex items-center gap-2">
+<span class="font-label-md text-label-md text-primary-container">80 lbs</span>
+<span class="text-xs bg-primary-container/20 text-primary-container px-2 py-1 rounded text-glow">+2 reps</span>
+</div>
+</div>
+</div>
+</div>
+<!-- Intensity Rating -->
+<div class="glass-card rounded-xl p-sm col-span-2 flex items-center justify-between">
+<span class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest">Intensity</span>
+<div class="flex gap-1">
+<div class="w-8 h-2 rounded-full bg-primary-container shadow-[0_0_8px_rgba(202,243,0,0.4)]"></div>
+<div class="w-8 h-2 rounded-full bg-primary-container shadow-[0_0_8px_rgba(202,243,0,0.4)]"></div>
+<div class="w-8 h-2 rounded-full bg-primary-container shadow-[0_0_8px_rgba(202,243,0,0.4)]"></div>
+<div class="w-8 h-2 rounded-full bg-surface-container-high border border-white/10"></div>
+<div class="w-8 h-2 rounded-full bg-surface-container-high border border-white/10"></div>
+</div>
+</div>
+</main>
+<!-- Bottom Action Area -->
+<div class="mt-auto w-full max-w-md mx-auto flex flex-col items-center z-20">
+<!-- Sync Indicator -->
+<div class="flex items-center gap-2 mb-md text-on-surface-variant">
+<span class="material-symbols-outlined text-[16px] animate-spin" data-icon="sync">sync</span>
+<span class="font-label-sm text-label-sm tracking-wide">Syncing to Antigravity Cloud...</span>
+</div>
+<!-- Primary Action -->
+<button class="w-full h-touch-target bg-primary-container text-[#000000] font-label-md text-label-md uppercase tracking-wider rounded-lg active:scale-95 transition-transform duration-150 flex items-center justify-center relative overflow-hidden group">
+<div class="absolute inset-0 bg-white/20 opacity-0 group-active:opacity-100 transition-opacity"></div>
+                Done
+            </button>
+</div>
+</div>
+<!-- Micro-interaction Scripts -->
+<script>
+        // Simple Confetti Generator
+        function createConfetti() {
+            const container = document.getElementById('confetti-container');
+            const colors = ['#caf300', '#ffffff', '#e5e2e1'];
+            
+            for (let i = 0; i < 50; i++) {
+                const confetti = document.createElement('div');
+                confetti.classList.add('confetti');
+                
+                // Randomize properties
+                const left = Math.random() * 100;
+                const width = Math.random() * 6 + 4;
+                const height = Math.random() * 12 + 8;
+                const color = colors[Math.floor(Math.random() * colors.length)];
+                const animDuration = Math.random() * 3 + 2;
+                const delay = Math.random() * 2;
+                
+                confetti.style.left = `${left}%`;
+                confetti.style.width = `${width}px`;
+                confetti.style.height = `${height}px`;
+                confetti.style.backgroundColor = color;
+                confetti.style.animation = `fall ${animDuration}s linear ${delay}s infinite`;
+                
+                // Make non-primary colors slightly transparent
+                if (color !== '#caf300') {
+                    confetti.style.opacity = '0.3';
+                }
+                
+                container.appendChild(confetti);
+            }
+        }
+
+        // Run on load
+        window.onload = () => {
+            createConfetti();
+        };
+    </script>
+</body></html>
