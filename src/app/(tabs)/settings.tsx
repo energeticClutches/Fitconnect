@@ -24,13 +24,13 @@ export default function SettingsScreen() {
   const updateUserSettings = useStore(state => state.updateUserSettings);
   const logoutUser = useStore(state => state.logoutUser);
 
-  const [weightUnit, setWeightUnit] = useState(user?.weightUnit || 'lbs');
+  const [weightUnit, setWeightUnit] = useState(user?.weightUnit || 'kgs');
   const [biometric, setBiometric] = useState(user?.biometricEnabled || false);
   const [restTimer, setRestTimer] = useState(60); // 60s default
   const [streakAlerts, setStreakAlerts] = useState(true);
 
   const toggleWeightUnit = () => {
-    const nextUnit = weightUnit === 'lbs' ? 'kg' : 'lbs';
+    const nextUnit = weightUnit === 'kgs' ? 'lbs' : 'kgs';
     setWeightUnit(nextUnit);
     updateUserSettings(nextUnit, biometric);
   };

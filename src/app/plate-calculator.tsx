@@ -13,15 +13,18 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { Colors, Rounded, Typography, Spacing } from '../constants/theme';
 import { GlassCard } from '../shared/GlassCard';
 import { Button } from '../shared/Button';
-
-const BAR_WEIGHT = 45;
-const AVAILABLE_PLATES = [45, 35, 25, 10, 5, 2.5];
+import { useStore } from '../core/store';
 
 export default function PlateCalculator() {
   const router = useRouter();
+  const user = useStore(state => state.user);
+  const weightUnit = user?.weightUnit || 'kgs';
   
-  const [weightInput, setWeightInput] = useState('315');
-  const [targetWeight, setTargetWeight] = useState(315);
+  const BAR_WEIGHT = weightUnit === 'lbs' ? 45 : 20;
+  const AVAILABLE_PLATES = weightUnit === 'lbs' ? [45, 35, 25, 10, 5, 2.5] : [25, 20, 15, 10, 5, 2.5, 1.25];
+  
+  const [weightInput, setWeightInput] = useState(weightUnit === 'lbs' ? '315' : '140');
+  const [targetWeight, setTargetWeight] = useState(weightUnit === 'lbs' ? 315 : 140);
   const [platesPerSide, setPlatesPerSide] = useState<{ [key: number]: number }>({});
 
   useEffect(() => {
@@ -105,7 +108,7 @@ export default function PlateCalculator() {
           <Text style={styles.weightLabel}>Target Weight</Text>
           <View style={styles.weightRow}>
             <Text style={styles.weightText}>{targetWeight}</Text>
-            <Text style={styles.unitText}>lbs</Text>
+            <Text style={styles.unitText}>{weightUnit}</Text>
           </View>
         </View>
 
@@ -122,7 +125,7 @@ export default function PlateCalculator() {
               keyboardType="numeric"
               keyboardAppearance="dark"
             />
-            <Text style={styles.barText}>Barbell: {BAR_WEIGHT} lbs</Text>
+            <Text style={styles.barText}>Barbell: {BAR_WEIGHT} {weightUnit}</Text>
           </View>
           <TouchableOpacity onPress={() => adjustWeight(5)} style={styles.adjustBtn}>
             <MaterialIcons name="add" size={24} color="#ffffff" />
@@ -196,7 +199,7 @@ export default function PlateCalculator() {
                   <View key={plate} style={styles.breakdownRow}>
                     <View style={styles.breakdownNameCol}>
                       <View style={styles.bullet} />
-                      <Text style={styles.breakdownPlateName}>{plate} lbs</Text>
+                      <Text style={styles.breakdownPlateName}>{plate} {weightUnit}</Text>
                     </View>
                     <Text style={styles.breakdownPlateCount}>{count}x</Text>
                   </View>

@@ -93,7 +93,7 @@ export default function WorkoutCompletion() {
                 <View key={idx} style={styles.prRow}>
                   <Text style={styles.prExName}>{pr.exerciseName}</Text>
                   <View style={styles.prMetricRow}>
-                    <Text style={styles.prWeight}>{pr.weight} lbs</Text>
+                    <Text style={styles.prWeight}>{pr.weight} {user?.weightUnit || 'kgs'}</Text>
                     {pr.isNew && (
                       <View style={styles.newPrBadge}>
                         <Text style={styles.newPrBadgeText}>NEW PR</Text>

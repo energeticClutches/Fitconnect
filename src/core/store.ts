@@ -72,6 +72,7 @@ interface FitConnectStore {
   // Heatmap & History
   getHeatmapData: () => number[];
   getHistory: () => any[];
+  getWorkoutDetails: (sessionId: number) => any;
   getExercises: () => any[];
   addCustomExercise: (name: string, category: string) => void;
   getPersonalRecords: () => any[];
@@ -108,7 +109,7 @@ export const useStore = create<FitConnectStore>((set, get) => ({
   registerUser: (username: string, avatarUri: string | null) => {
     const db = getDatabase();
     const result = db.runSync(
-      'INSERT INTO User (username, avatar_uri, weight_unit, biometric_enabled) VALUES (?, ?, "lbs", 0);',
+      'INSERT INTO User (username, avatar_uri, weight_unit, biometric_enabled) VALUES (?, ?, "kgs", 0);',
       [username, avatarUri]
     );
     
@@ -116,7 +117,7 @@ export const useStore = create<FitConnectStore>((set, get) => ({
       id: result.lastInsertRowId,
       username,
       avatarUri,
-      weightUnit: 'lbs',
+      weightUnit: 'kgs',
       biometricEnabled: false,
       pinCode: null,
     };
@@ -454,6 +455,45 @@ export const useStore = create<FitConnectStore>((set, get) => ({
       WHERE user_id = ? AND completed_at IS NOT NULL
       ORDER BY completed_at DESC;
     `, [user.id]);
+  },
+
+  getWorkoutDetails: (sessionId: number) => {
+    const db = getDatabase();
+    
+    const session = db.getFirstSync<any>(`
+      SELECT id, name, duration_seconds, volume, intensity_rating, completed_at
+      FROM WorkoutSession
+      WHERE id = ?;
+    `, [sessionId]);
+
+    if (!session) return null;
+
+    const exercises = db.getAllSync<any>(`
+      SELECT we.id as workout_exercise_id, e.name, e.category, e.equipment, we.order_index
+      FROM WorkoutExercise we
+      JOIN Exercise e ON we.exercise_id = e.id
+      WHERE we.workout_session_id = ?
+      ORDER BY we.order_index ASC;
+    `, [sessionId]);
+
+    const detailedExercises = exercises.map(ex => {
+      const sets = db.getAllSync<any>(`
+        SELECT id, set_index, weight, reps, is_completed, is_warmup, is_failure
+        FROM ExerciseSet
+        WHERE workout_exercise_id = ?
+        ORDER BY set_index ASC;
+      `, [ex.workout_exercise_id]);
+
+      return {
+        ...ex,
+        sets
+      };
+    });
+
+    return {
+      ...session,
+      exercises: detailedExercises
+    };
   },
 
   getExercises: () => {

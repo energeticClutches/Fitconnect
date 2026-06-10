@@ -23,6 +23,8 @@ import { Input } from '../shared/Input';
 export default function ActiveSession() {
   const router = useRouter();
   const activeSession = useStore(state => state.activeSession);
+  const user = useStore(state => state.user);
+  const weightUnit = user?.weightUnit || 'kgs';
   const elapsedSeconds = useStore(state => state.elapsedSeconds);
   const addExerciseToSession = useStore(state => state.addExerciseToSession);
   const removeExerciseFromSession = useStore(state => state.removeExerciseFromSession);
@@ -197,7 +199,7 @@ export default function ActiveSession() {
               {/* Set Headers */}
               <View style={styles.setRowHeader}>
                 <Text style={[styles.setHeaderText, { width: 40 }]}>Set</Text>
-                <Text style={[styles.setHeaderText, { flex: 1, textAlign: 'center' }]}>Weight (lbs)</Text>
+                <Text style={[styles.setHeaderText, { flex: 1, textAlign: 'center' }]}>Weight ({weightUnit})</Text>
                 <Text style={[styles.setHeaderText, { flex: 1, textAlign: 'center' }]}>Reps</Text>
                 <Text style={[styles.setHeaderText, { width: 50, textAlign: 'right' }]}>Log</Text>
               </View>

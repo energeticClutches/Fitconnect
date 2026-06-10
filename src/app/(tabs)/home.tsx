@@ -21,10 +21,13 @@ export default function HomeDashboard() {
   const startWorkout = useStore(state => state.startWorkout);
   const getHeatmapData = useStore(state => state.getHeatmapData);
   const getHistory = useStore(state => state.getHistory);
+  const getPersonalRecords = useStore(state => state.getPersonalRecords);
   
   const [heatmap, setHeatmap] = useState<number[]>([]);
   const [historyCount, setHistoryCount] = useState(0);
   const [weeklyVolume, setWeeklyVolume] = useState('12k');
+  const [weeklyHours, setWeeklyHours] = useState('0.0');
+  const [topPr, setTopPr] = useState<{ exercise_name: string, weight: number } | null>(null);
 
   useEffect(() => {
     if (!user) {
@@ -38,12 +41,14 @@ export default function HomeDashboard() {
     const history = getHistory();
     setHistoryCount(history.length);
     
-    // Sum last week's volume
+    // Sum last week's volume and time
     let volSum = 0;
+    let timeSum = 0;
     const oneWeekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
     history.forEach(h => {
       if (new Date(h.completed_at).getTime() >= oneWeekAgo) {
         volSum += h.volume;
+        timeSum += h.duration_seconds || 0;
       }
     });
     
@@ -51,6 +56,16 @@ export default function HomeDashboard() {
       setWeeklyVolume(volSum >= 1000 ? `${(volSum / 1000).toFixed(1)}k` : `${volSum}`);
     } else {
       setWeeklyVolume('0');
+    }
+    setWeeklyHours((timeSum / 3600).toFixed(1));
+
+    // Get max PR
+    const prs = getPersonalRecords();
+    if (prs && prs.length > 0) {
+      const maxPr = prs.reduce((prev, current) => (prev.weight > current.weight) ? prev : current);
+      setTopPr(maxPr);
+    } else {
+      setTopPr(null);
     }
   }, [user]);
 
@@ -91,9 +106,6 @@ export default function HomeDashboard() {
             <Text style={styles.username}>{user?.username || 'Alex'}</Text>
           </View>
         </View>
-        <TouchableOpacity style={styles.iconBtn} activeOpacity={0.7}>
-          <MaterialIcons name="notifications" size={24} color={Colors.primary} />
-        </TouchableOpacity>
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
@@ -126,30 +138,32 @@ export default function HomeDashboard() {
         </GlassCard>
 
         {/* PR Widget */}
-        <TouchableOpacity 
-          onPress={() => router.push('/workouts')} 
-          style={styles.prClickWrapper}
-          activeOpacity={0.95}
-        >
-          <GlassCard style={styles.prCard} glow>
-            <View style={styles.trophyIconContainer}>
-              <MaterialIcons name="emoji-events" size={100} color="rgba(202, 243, 0, 0.08)" style={styles.trophyBg} />
-            </View>
-            <View style={styles.prLabelRow}>
-              <MaterialIcons name="star" size={16} color={Colors.primary} />
-              <Text style={styles.prLabel}>New Personal Record</Text>
-            </View>
-            <Text style={styles.prTitle}>Bench Press</Text>
-            <Text style={styles.prWeight}>225 <Text style={styles.prUnit}>lbs</Text></Text>
-          </GlassCard>
-        </TouchableOpacity>
+        {topPr && (
+          <TouchableOpacity 
+            onPress={() => router.push('/workouts')} 
+            style={styles.prClickWrapper}
+            activeOpacity={0.95}
+          >
+            <GlassCard style={styles.prCard} glow>
+              <View style={styles.trophyIconContainer}>
+                <MaterialIcons name="emoji-events" size={100} color="rgba(202, 243, 0, 0.08)" style={styles.trophyBg} />
+              </View>
+              <View style={styles.prLabelRow}>
+                <MaterialIcons name="star" size={16} color={Colors.primary} />
+                <Text style={styles.prLabel}>Top Personal Record</Text>
+              </View>
+              <Text style={styles.prTitle}>{topPr.exercise_name}</Text>
+              <Text style={styles.prWeight}>{topPr.weight} <Text style={styles.prUnit}>{user?.weightUnit || 'kgs'}</Text></Text>
+            </GlassCard>
+          </TouchableOpacity>
+        )}
 
         {/* Bento stats grid */}
         <View style={styles.bentoGrid}>
           {/* Bento Item 1 */}
           <GlassCard style={styles.bentoItem}>
             <MaterialIcons name="timer" size={20} color={Colors.textSecondary} style={styles.bentoIcon} />
-            <Text style={styles.bentoValue}>4.2</Text>
+            <Text style={styles.bentoValue}>{weeklyHours}</Text>
             <Text style={styles.bentoLabel}>Hours</Text>
           </GlassCard>
           
@@ -161,17 +175,24 @@ export default function HomeDashboard() {
           </GlassCard>
           
           {/* Bento Item 3 (Double width) */}
-          <GlassCard style={[styles.bentoItem, styles.bentoDouble]}>
-            <View style={styles.bentoRow}>
-              <View style={styles.fireIconBg}>
-                <MaterialIcons name="local-fire-department" size={24} color={Colors.primary} />
+          {/* Bento Item 3 (Double width) */}
+          <TouchableOpacity 
+            style={[styles.bentoItem, styles.bentoDouble]} 
+            activeOpacity={0.8}
+            onPress={() => router.push('/history')}
+          >
+            <GlassCard style={{ flex: 1, padding: 0 }}>
+              <View style={[styles.bentoRow, { padding: Spacing.marginMobile }]}>
+                <View style={styles.fireIconBg}>
+                  <MaterialIcons name="local-fire-department" size={24} color={Colors.primary} />
+                </View>
+                <View>
+                  <Text style={styles.bentoRowValue}>{historyCount} Workouts</Text>
+                  <Text style={styles.bentoRowLabel}>Total Completed</Text>
+                </View>
               </View>
-              <View>
-                <Text style={styles.bentoRowValue}>{historyCount} Workouts</Text>
-                <Text style={styles.bentoRowLabel}>Total Completed</Text>
-              </View>
-            </View>
-          </GlassCard>
+            </GlassCard>
+          </TouchableOpacity>
         </View>
 
       </ScrollView>

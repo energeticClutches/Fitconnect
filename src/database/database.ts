@@ -20,7 +20,7 @@ export function initDatabase() {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       username TEXT NOT NULL,
       avatar_uri TEXT,
-      weight_unit TEXT DEFAULT 'lbs',
+      weight_unit TEXT DEFAULT 'kgs',
       biometric_enabled INTEGER DEFAULT 0,
       pin_code TEXT,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
