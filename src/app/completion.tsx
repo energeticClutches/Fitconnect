@@ -12,6 +12,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { useStore } from '../core/store';
 import { Colors, Rounded, Typography, Spacing } from '../constants/theme';
 import { GlassCard } from '../shared/GlassCard';
+import { toDisplayWeight } from '../utils/unitConversion';
 import { Button } from '../shared/Button';
 
 export default function WorkoutCompletion() {
@@ -69,9 +70,10 @@ export default function WorkoutCompletion() {
             <MaterialIcons name="fitness-center" size={24} color={Colors.primary} style={styles.bentoIcon} />
             <Text style={styles.bentoLabel}>Total Volume</Text>
             <Text style={styles.bentoValue}>
-              {metrics.totalVolume >= 1000 
-                ? `${(metrics.totalVolume / 1000).toFixed(1)}k` 
-                : metrics.totalVolume}
+              {(() => {
+                const dispVol = toDisplayWeight(metrics.totalVolume, user?.weightUnit);
+                return dispVol >= 1000 ? `${(dispVol / 1000).toFixed(1)}k` : dispVol;
+              })()}
               <Text style={styles.bentoUnit}> {user?.weightUnit}</Text>
             </Text>
           </GlassCard>

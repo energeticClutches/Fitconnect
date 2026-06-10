@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { getDatabase, initDatabase } from '../database/database';
+import { toDatabaseWeight } from '../utils/unitConversion';
 
 export interface UserProfile {
   id: number;
@@ -326,12 +327,13 @@ export const useStore = create<FitConnectStore>((set, get) => ({
     const timerId = get().timerIntervalId;
     if (timerId) clearInterval(timerId);
     
-    // Calculate total volume
+    // Calculate total volume (in kg)
     let totalVolume = 0;
     active.exercises.forEach(ex => {
       ex.sets.forEach(set => {
         if (set.isCompleted) {
-          totalVolume += set.weight * set.reps;
+          const kgWeight = toDatabaseWeight(set.weight, user.weightUnit);
+          totalVolume += kgWeight * set.reps;
         }
       });
     });
@@ -353,7 +355,7 @@ export const useStore = create<FitConnectStore>((set, get) => ({
       );
     }
     
-    // PR Check list
+    // PR Check list (we will store the displayed weight for the summary, but save kg in DB)
     const prList: { exerciseName: string; weight: number; reps: number; isNew: boolean }[] = [];
     let prCount = 0;
     
@@ -365,44 +367,47 @@ export const useStore = create<FitConnectStore>((set, get) => ({
       );
       const weId = weRes.lastInsertRowId;
       
-      let maxWeightInSession = 0;
+      let maxWeightInSessionKg = 0;
       let maxRepsForMaxWeight = 0;
+      let maxWeightInSessionDisplay = 0;
       
       ex.sets.forEach(set => {
+        const kgWeight = toDatabaseWeight(set.weight, user.weightUnit);
         db.runSync(
           `INSERT INTO ExerciseSet (workout_exercise_id, set_index, weight, reps, is_completed, is_warmup, is_failure)
            VALUES (?, ?, ?, ?, ?, ?, ?);`,
-          [weId, set.setIndex, set.weight, set.reps, set.isCompleted ? 1 : 0, set.isWarmup ? 1 : 0, set.isFailure ? 1 : 0]
+          [weId, set.setIndex, kgWeight, set.reps, set.isCompleted ? 1 : 0, set.isWarmup ? 1 : 0, set.isFailure ? 1 : 0]
         );
         
-        if (set.isCompleted && set.weight > maxWeightInSession) {
-          maxWeightInSession = set.weight;
+        if (set.isCompleted && kgWeight > maxWeightInSessionKg) {
+          maxWeightInSessionKg = kgWeight;
+          maxWeightInSessionDisplay = typeof set.weight === 'string' ? parseFloat(set.weight) : set.weight;
           maxRepsForMaxWeight = set.reps;
         }
       });
       
-      // 3. Detect PRs
-      if (maxWeightInSession > 0) {
+      // 3. Detect PRs (using Kg values)
+      if (maxWeightInSessionKg > 0) {
         const prevPr = db.getFirstSync<any>(
           'SELECT weight FROM PersonalRecord WHERE user_id = ? AND exercise_id = ? ORDER BY weight DESC LIMIT 1;',
           [user.id, ex.exerciseId]
         );
         
-        const isNewPr = !prevPr || maxWeightInSession > prevPr.weight;
+        const isNewPr = !prevPr || maxWeightInSessionKg > prevPr.weight;
         if (isNewPr) {
           db.runSync(
             'INSERT INTO PersonalRecord (user_id, exercise_id, weight, reps, achieved_at) VALUES (?, ?, ?, ?, ?);',
-            [user.id, ex.exerciseId, maxWeightInSession, maxRepsForMaxWeight, completedAt]
+            [user.id, ex.exerciseId, maxWeightInSessionKg, maxRepsForMaxWeight, completedAt]
           );
           prCount++;
-          prList.push({ exerciseName: ex.name, weight: maxWeightInSession, reps: maxRepsForMaxWeight, isNew: true });
+          prList.push({ exerciseName: ex.name, weight: maxWeightInSessionDisplay, reps: maxRepsForMaxWeight, isNew: true });
         } else {
-          prList.push({ exerciseName: ex.name, weight: maxWeightInSession, reps: maxRepsForMaxWeight, isNew: false });
+          prList.push({ exerciseName: ex.name, weight: maxWeightInSessionDisplay, reps: maxRepsForMaxWeight, isNew: false });
         }
       }
     });
     
-    // Set completed metrics
+    // Set completed metrics (total volume here is in kg, completion.tsx will convert it for display)
     set({
       recentCompletedMetrics: {
         durationSeconds: duration,

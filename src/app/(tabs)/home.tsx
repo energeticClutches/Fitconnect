@@ -14,6 +14,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { useStore } from '../../core/store';
 import { Colors, Rounded, Typography, Spacing } from '../../constants/theme';
 import { GlassCard } from '../../shared/GlassCard';
+import { toDisplayWeight } from '../../utils/unitConversion';
 
 export default function HomeDashboard() {
   const router = useRouter();
@@ -53,7 +54,8 @@ export default function HomeDashboard() {
     });
     
     if (volSum > 0) {
-      setWeeklyVolume(volSum >= 1000 ? `${(volSum / 1000).toFixed(1)}k` : `${volSum}`);
+      const convertedVol = toDisplayWeight(volSum, user.weightUnit);
+      setWeeklyVolume(convertedVol >= 1000 ? `${(convertedVol / 1000).toFixed(1)}k` : `${convertedVol}`);
     } else {
       setWeeklyVolume('0');
     }
@@ -63,7 +65,7 @@ export default function HomeDashboard() {
     const prs = getPersonalRecords();
     if (prs && prs.length > 0) {
       const maxPr = prs.reduce((prev, current) => (prev.weight > current.weight) ? prev : current);
-      setTopPr(maxPr);
+      setTopPr({ ...maxPr, weight: toDisplayWeight(maxPr.weight, user.weightUnit) });
     } else {
       setTopPr(null);
     }

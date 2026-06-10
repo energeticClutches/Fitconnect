@@ -6,6 +6,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { useStore } from '../core/store';
 import { Colors, Spacing, Typography, Rounded } from '../constants/theme';
 import { GlassCard } from '../shared/GlassCard';
+import { toDisplayWeight } from '../utils/unitConversion';
 
 export default function HistoryScreen() {
   const router = useRouter();
@@ -26,7 +27,8 @@ export default function HistoryScreen() {
     });
     
     const mins = Math.floor((item.duration_seconds || 0) / 60);
-    const volumeString = item.volume >= 1000 ? `${(item.volume / 1000).toFixed(1)}k` : `${item.volume}`;
+    const dispVol = toDisplayWeight(item.volume, user?.weightUnit);
+    const volumeString = dispVol >= 1000 ? `${(dispVol / 1000).toFixed(1)}k` : `${dispVol}`;
 
     return (
       <TouchableOpacity activeOpacity={0.8} onPress={() => router.push(`/history/${item.id}`)}>

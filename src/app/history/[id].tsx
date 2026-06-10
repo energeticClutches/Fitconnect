@@ -6,6 +6,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { useStore } from '../../core/store';
 import { Colors, Spacing, Typography, Rounded } from '../../constants/theme';
 import { GlassCard } from '../../shared/GlassCard';
+import { toDisplayWeight } from '../../utils/unitConversion';
 
 export default function HistoryDetailScreen() {
   const router = useRouter();
@@ -71,7 +72,7 @@ export default function HistoryDetailScreen() {
             <View style={styles.statBox}>
               <MaterialIcons name="fitness-center" size={20} color={Colors.primary} />
               <View style={styles.statTextGroup}>
-                <Text style={styles.statValue}>{details.volume} {user?.weightUnit}</Text>
+                <Text style={styles.statValue}>{toDisplayWeight(details.volume, user?.weightUnit)} {user?.weightUnit}</Text>
                 <Text style={styles.statLabel}>Volume</Text>
               </View>
             </View>
@@ -102,7 +103,7 @@ export default function HistoryDetailScreen() {
                   <Text style={styles.setText}>{idx + 1}</Text>
                 </View>
                 <View style={styles.setColWeight}>
-                  <Text style={styles.setText}>{set.weight}</Text>
+                  <Text style={styles.setText}>{toDisplayWeight(set.weight, user?.weightUnit)}</Text>
                 </View>
                 <View style={styles.setColReps}>
                   <Text style={styles.setText}>{set.reps}</Text>
