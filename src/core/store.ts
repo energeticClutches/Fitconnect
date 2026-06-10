@@ -509,7 +509,7 @@ export const useStore = create<FitConnectStore>((set, get) => ({
   addCustomExercise: (name: string, category: string) => {
     const db = getDatabase();
     db.runSync(
-      "INSERT INTO Exercise (name, category, icon_name, is_custom) VALUES (?, ?, 'fitness_center', 1);",
+      "INSERT INTO Exercise (name, category, icon_name, is_custom) VALUES (?, ?, 'fitness-center', 1);",
       [name, category]
     );
   },

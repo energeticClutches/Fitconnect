@@ -10,11 +10,13 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { MaterialIcons } from '@expo/vector-icons';
 import { useStore } from '../core/store';
 import { Colors, Rounded, Typography, Spacing } from '../constants/theme';
 import { GlassCard } from '../shared/GlassCard';
 import { Button } from '../shared/Button';
 import { Input } from '../shared/Input';
+import * as ImagePicker from 'expo-image-picker';
 
 const PRESET_AVATARS = [
   'https://images.unsplash.com/photo-1534438327276-14e5300c3a48?auto=format&fit=crop&q=80&w=200', // Athletic F
@@ -28,6 +30,19 @@ export default function AuthScreen() {
   
   const [username, setUsername] = useState('Alex');
   const [selectedAvatar, setSelectedAvatar] = useState(PRESET_AVATARS[0]);
+
+  const pickImage = async () => {
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.5,
+    });
+
+    if (!result.canceled && result.assets[0].uri) {
+      setSelectedAvatar(result.assets[0].uri);
+    }
+  };
 
   const handleRegister = () => {
     if (!username.trim()) return;
@@ -87,6 +102,27 @@ export default function AuthScreen() {
                   );
                 })}
               </View>
+
+              <TouchableOpacity
+                onPress={pickImage}
+                style={[
+                  styles.uploadBtn,
+                  !PRESET_AVATARS.includes(selectedAvatar) && styles.uploadBtnSelected
+                ]}
+                activeOpacity={0.8}
+              >
+                <MaterialIcons 
+                  name="photo-camera" 
+                  size={20} 
+                  color={!PRESET_AVATARS.includes(selectedAvatar) ? Colors.primary : Colors.textSecondary} 
+                />
+                <Text style={[
+                  styles.uploadBtnText,
+                  !PRESET_AVATARS.includes(selectedAvatar) && styles.uploadBtnTextSelected
+                ]}>
+                  {!PRESET_AVATARS.includes(selectedAvatar) ? 'Custom Avatar Selected' : 'Upload Custom Image'}
+                </Text>
+              </TouchableOpacity>
             </View>
 
             <Button
@@ -186,6 +222,29 @@ const styles = StyleSheet.create({
   },
   submitBtn: {
     marginTop: Spacing.xs,
+  },
+  uploadBtn: {
+    marginTop: Spacing.xs,
+    height: 48,
+    borderRadius: Rounded.default,
+    backgroundColor: Colors.surfaceDim,
+    borderColor: 'rgba(255,255,255,0.05)',
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    gap: Spacing.sm,
+  },
+  uploadBtnSelected: {
+    borderColor: Colors.primary,
+    backgroundColor: 'rgba(202, 243, 0, 0.05)',
+  },
+  uploadBtnText: {
+    ...Typography.labelMd,
+    color: Colors.textSecondary,
+  },
+  uploadBtnTextSelected: {
+    color: Colors.text,
   },
   footer: {
     alignItems: 'center',
