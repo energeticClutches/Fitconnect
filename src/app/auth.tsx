@@ -17,6 +17,7 @@ import { GlassCard } from '../shared/GlassCard';
 import { Button } from '../shared/Button';
 import { Input } from '../shared/Input';
 import * as ImagePicker from 'expo-image-picker';
+import { StatsCollectionModal } from '../components/StatsCollectionModal';
 
 const PRESET_AVATARS = [
   'https://images.unsplash.com/photo-1534438327276-14e5300c3a48?auto=format&fit=crop&q=80&w=200', // Athletic F
@@ -31,9 +32,11 @@ export default function AuthScreen() {
   const [username, setUsername] = useState('Alex');
   const [selectedAvatar, setSelectedAvatar] = useState(PRESET_AVATARS[0]);
 
+  const [step, setStep] = useState(1);
+
   const pickImage = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      mediaTypes: ['images'],
       allowsEditing: true,
       aspect: [1, 1],
       quality: 0.5,
@@ -47,9 +50,14 @@ export default function AuthScreen() {
   const handleRegister = () => {
     if (!username.trim()) return;
     
-    // Create local user profile
+    // Create local user profile first
     registerUser(username.trim(), selectedAvatar);
     
+    // Move to step 2 (Stats Collection)
+    setStep(2);
+  };
+
+  const handleStatsComplete = () => {
     // Redirect to home dashboard
     router.replace('/(tabs)/home');
   };
@@ -139,6 +147,11 @@ export default function AuthScreen() {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <StatsCollectionModal 
+        visible={step === 2} 
+        onComplete={handleStatsComplete} 
+      />
     </SafeAreaView>
   );
 }

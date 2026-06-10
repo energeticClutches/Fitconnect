@@ -11,6 +11,14 @@ export interface UserProfile {
   pinCode: string | null;
 }
 
+export interface UserStats {
+  age: number;
+  weight: number;
+  height: number;
+  experience: string;
+  loggedAt: string;
+}
+
 export interface ExerciseSetState {
   id?: number;
   setIndex: number;
@@ -53,10 +61,13 @@ interface FitConnectStore {
   elapsedSeconds: number;
   timerIntervalId: any;
   recentCompletedMetrics: CompletedSessionMetrics | null;
+  latestStats: UserStats | null;
+  needsStatsUpdate: boolean;
   
   // Actions
   bootstrap: () => void;
   registerUser: (username: string, avatarUri: string | null) => UserProfile;
+  saveUserStats: (age: number, weight: number, height: number, experience: string) => void;
   logoutUser: () => void;
   updateUserSettings: (weightUnit: string, biometricEnabled: boolean) => void;
   
@@ -85,6 +96,8 @@ export const useStore = create<FitConnectStore>((set, get) => ({
   elapsedSeconds: 0,
   timerIntervalId: null,
   recentCompletedMetrics: null,
+  latestStats: null,
+  needsStatsUpdate: false,
 
   bootstrap: () => {
     initDatabase();
@@ -104,6 +117,21 @@ export const useStore = create<FitConnectStore>((set, get) => ({
           pinCode: u.pin_code,
         }
       });
+
+      // Fetch stats
+      const stats = db.getAllSync<any>('SELECT * FROM UserStats WHERE user_id = ? ORDER BY logged_at DESC LIMIT 1;', [u.id]);
+      if (stats.length > 0) {
+        const s = stats[0];
+        const latestStats = {
+          age: s.age, weight: s.weight, height: s.height, experience: s.experience, loggedAt: s.logged_at
+        };
+        const thirtyDaysAgo = new Date();
+        thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+        const needsStatsUpdate = new Date(s.logged_at) < thirtyDaysAgo;
+        set({ latestStats, needsStatsUpdate });
+      } else {
+        set({ latestStats: null, needsStatsUpdate: true });
+      }
     }
   },
 
@@ -111,7 +139,7 @@ export const useStore = create<FitConnectStore>((set, get) => ({
     const db = getDatabase();
     const result = db.runSync(
       'INSERT INTO User (username, avatar_uri, weight_unit, biometric_enabled) VALUES (?, ?, "kgs", 0);',
-      [username, avatarUri]
+      [username || 'User', avatarUri || '']
     );
     
     const newUser: UserProfile = {
@@ -123,16 +151,34 @@ export const useStore = create<FitConnectStore>((set, get) => ({
       pinCode: null,
     };
     
-    set({ user: newUser });
+    set({ user: newUser, latestStats: null, needsStatsUpdate: true });
     return newUser;
+  },
+
+  saveUserStats: (age: number, weight: number, height: number, experience: string) => {
+    const user = get().user;
+    if (!user) return;
+    const db = getDatabase();
+    
+    const loggedAt = new Date().toISOString();
+    db.runSync(
+      'INSERT INTO UserStats (user_id, age, weight, height, experience, logged_at) VALUES (?, ?, ?, ?, ?, ?);',
+      [user.id, age, weight, height, experience, loggedAt]
+    );
+
+    set({ 
+      latestStats: { age, weight, height, experience, loggedAt },
+      needsStatsUpdate: false 
+    });
   },
 
   logoutUser: () => {
     const db = getDatabase();
-    db.runSync('DELETE FROM User;');
-    db.runSync('DELETE FROM WorkoutSession;');
-    db.runSync('DELETE FROM PersonalRecord;');
-    set({ user: null, activeSession: null, elapsedSeconds: 0 });
+    try { db.runSync('DELETE FROM User;'); } catch (e) {}
+    try { db.runSync('DELETE FROM UserStats;'); } catch (e) {}
+    try { db.runSync('DELETE FROM WorkoutSession;'); } catch (e) {}
+    try { db.runSync('DELETE FROM PersonalRecord;'); } catch (e) {}
+    set({ user: null, activeSession: null, elapsedSeconds: 0, latestStats: null, needsStatsUpdate: false });
   },
 
   updateUserSettings: (weightUnit: string, biometricEnabled: boolean) => {

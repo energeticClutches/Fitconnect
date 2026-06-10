@@ -14,7 +14,12 @@ export function getDatabase(): SQLite.SQLiteDatabase {
 export function initDatabase() {
   const db = getDatabase();
   // Patch existing broken icon names from earlier versions
-  db.execSync(`UPDATE Exercise SET icon_name = 'fitness-center' WHERE icon_name = 'fitness_center';`);
+  db.execSync(`
+    UPDATE Exercise SET icon_name = 'fitness-center' WHERE icon_name = 'fitness_center';
+    UPDATE Exercise SET icon_name = 'sports-gymnastics' WHERE icon_name = 'sports_gymnastics';
+    UPDATE Exercise SET icon_name = 'emoji-events' WHERE icon_name = 'emoji_events';
+    UPDATE Exercise SET icon_name = 'line-weight' WHERE icon_name = 'line_weight';
+  `);
 
   // 1. Create Core Tables
   db.execSync(`
@@ -26,6 +31,17 @@ export function initDatabase() {
       biometric_enabled INTEGER DEFAULT 0,
       pin_code TEXT,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS UserStats (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      age INTEGER NOT NULL,
+      weight REAL NOT NULL,
+      height REAL NOT NULL,
+      experience TEXT NOT NULL,
+      logged_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(user_id) REFERENCES User(id) ON DELETE CASCADE
     );
 
     CREATE TABLE IF NOT EXISTS Exercise (
@@ -124,20 +140,20 @@ export function initDatabase() {
   } catch (e) {}
 
     const comprehensiveExercises = [
-      { name: 'Push-Up', category: 'Chest, Triceps, Shoulders', icon_name: 'sports_gymnastics', level: 'Beginner', equipment: 'Bodyweight' },
-      { name: 'Knee Push-Up', category: 'Chest, Triceps', icon_name: 'sports_gymnastics', level: 'Beginner', equipment: 'Bodyweight' },
-      { name: 'Bodyweight Squat', category: 'Quads, Glutes, Hamstrings', icon_name: 'sports_gymnastics', level: 'Beginner', equipment: 'Bodyweight' },
-      { name: 'Glute Bridge', category: 'Glutes, Hamstrings', icon_name: 'sports_gymnastics', level: 'Beginner', equipment: 'Bodyweight' },
-      { name: 'Plank', category: 'Core', icon_name: 'sports_gymnastics', level: 'Beginner', equipment: 'Bodyweight' },
-      { name: 'Side Plank', category: 'Core, Obliques', icon_name: 'sports_gymnastics', level: 'Beginner', equipment: 'Bodyweight' },
-      { name: 'Superman Hold', category: 'Lower Back, Glutes', icon_name: 'sports_gymnastics', level: 'Beginner', equipment: 'Bodyweight' },
-      { name: 'Bird Dog', category: 'Core, Lower Back', icon_name: 'sports_gymnastics', level: 'Beginner', equipment: 'Bodyweight' },
-      { name: 'Dead Bug', category: 'Core', icon_name: 'sports_gymnastics', level: 'Beginner', equipment: 'Bodyweight' },
-      { name: 'Wall Sit', category: 'Quads, Glutes', icon_name: 'sports_gymnastics', level: 'Beginner', equipment: 'Bodyweight' },
-      { name: 'Jumping Jacks', category: 'Full Body', icon_name: 'sports_gymnastics', level: 'Beginner', equipment: 'Bodyweight' },
-      { name: 'Step-Up', category: 'Quads, Glutes', icon_name: 'sports_gymnastics', level: 'Beginner', equipment: 'Bodyweight' },
-      { name: 'Reverse Lunge', category: 'Quads, Glutes, Hamstrings', icon_name: 'sports_gymnastics', level: 'Beginner', equipment: 'Bodyweight' },
-      { name: 'Calf Raise', category: 'Calves', icon_name: 'sports_gymnastics', level: 'Beginner', equipment: 'Bodyweight' },
+      { name: 'Push-Up', category: 'Chest, Triceps, Shoulders', icon_name: 'sports-gymnastics', level: 'Beginner', equipment: 'Bodyweight' },
+      { name: 'Knee Push-Up', category: 'Chest, Triceps', icon_name: 'sports-gymnastics', level: 'Beginner', equipment: 'Bodyweight' },
+      { name: 'Bodyweight Squat', category: 'Quads, Glutes, Hamstrings', icon_name: 'sports-gymnastics', level: 'Beginner', equipment: 'Bodyweight' },
+      { name: 'Glute Bridge', category: 'Glutes, Hamstrings', icon_name: 'sports-gymnastics', level: 'Beginner', equipment: 'Bodyweight' },
+      { name: 'Plank', category: 'Core', icon_name: 'sports-gymnastics', level: 'Beginner', equipment: 'Bodyweight' },
+      { name: 'Side Plank', category: 'Core, Obliques', icon_name: 'sports-gymnastics', level: 'Beginner', equipment: 'Bodyweight' },
+      { name: 'Superman Hold', category: 'Lower Back, Glutes', icon_name: 'sports-gymnastics', level: 'Beginner', equipment: 'Bodyweight' },
+      { name: 'Bird Dog', category: 'Core, Lower Back', icon_name: 'sports-gymnastics', level: 'Beginner', equipment: 'Bodyweight' },
+      { name: 'Dead Bug', category: 'Core', icon_name: 'sports-gymnastics', level: 'Beginner', equipment: 'Bodyweight' },
+      { name: 'Wall Sit', category: 'Quads, Glutes', icon_name: 'sports-gymnastics', level: 'Beginner', equipment: 'Bodyweight' },
+      { name: 'Jumping Jacks', category: 'Full Body', icon_name: 'sports-gymnastics', level: 'Beginner', equipment: 'Bodyweight' },
+      { name: 'Step-Up', category: 'Quads, Glutes', icon_name: 'sports-gymnastics', level: 'Beginner', equipment: 'Bodyweight' },
+      { name: 'Reverse Lunge', category: 'Quads, Glutes, Hamstrings', icon_name: 'sports-gymnastics', level: 'Beginner', equipment: 'Bodyweight' },
+      { name: 'Calf Raise', category: 'Calves', icon_name: 'sports-gymnastics', level: 'Beginner', equipment: 'Bodyweight' },
       { name: 'Dumbbell Bicep Curl', category: 'Biceps', icon_name: 'fitness-center', level: 'Beginner', equipment: 'Dumbbell' },
       { name: 'Hammer Curl', category: 'Biceps, Forearms', icon_name: 'fitness-center', level: 'Beginner', equipment: 'Dumbbell' },
       { name: 'Dumbbell Shoulder Press', category: 'Shoulders', icon_name: 'fitness-center', level: 'Beginner', equipment: 'Dumbbell' },
@@ -150,18 +166,18 @@ export function initDatabase() {
       { name: 'Leg Press', category: 'Quads, Glutes', icon_name: 'fitness-center', level: 'Beginner', equipment: 'Machine' },
       { name: 'Leg Curl Machine', category: 'Hamstrings', icon_name: 'fitness-center', level: 'Beginner', equipment: 'Machine' },
       { name: 'Seated Calf Raise', category: 'Calves', icon_name: 'fitness-center', level: 'Beginner', equipment: 'Machine' },
-      { name: 'Hyperextension', category: 'Lower Back, Glutes', icon_name: 'sports_gymnastics', level: 'Beginner', equipment: 'Bodyweight' },
+      { name: 'Hyperextension', category: 'Lower Back, Glutes', icon_name: 'sports-gymnastics', level: 'Beginner', equipment: 'Bodyweight' },
       { name: 'Face Pull', category: 'Rear Delts, Traps', icon_name: 'fitness-center', level: 'Beginner', equipment: 'Cable' },
-      { name: 'Mountain Climbers', category: 'Core, Full Body', icon_name: 'sports_gymnastics', level: 'Beginner', equipment: 'Bodyweight' },
-      { name: 'Band Hip Circle', category: 'Glutes', icon_name: 'line_weight', level: 'Beginner', equipment: 'Bands' },
+      { name: 'Mountain Climbers', category: 'Core, Full Body', icon_name: 'sports-gymnastics', level: 'Beginner', equipment: 'Bodyweight' },
+      { name: 'Band Hip Circle', category: 'Glutes', icon_name: 'line-weight', level: 'Beginner', equipment: 'Bands' },
       { name: 'Barbell Bench Press', category: 'Chest, Triceps, Shoulders', icon_name: 'fitness-center', level: 'Intermediate', equipment: 'Barbell' },
       { name: 'Incline Dumbbell Press', category: 'Chest, Shoulders', icon_name: 'fitness-center', level: 'Intermediate', equipment: 'Dumbbell' },
-      { name: 'Decline Push-Up', category: 'Chest, Triceps', icon_name: 'sports_gymnastics', level: 'Intermediate', equipment: 'Bodyweight' },
-      { name: 'Pull-Up', category: 'Upper Back, Biceps', icon_name: 'sports_gymnastics', level: 'Intermediate', equipment: 'Bodyweight' },
-      { name: 'Chin-Up', category: 'Upper Back, Biceps', icon_name: 'sports_gymnastics', level: 'Intermediate', equipment: 'Bodyweight' },
+      { name: 'Decline Push-Up', category: 'Chest, Triceps', icon_name: 'sports-gymnastics', level: 'Intermediate', equipment: 'Bodyweight' },
+      { name: 'Pull-Up', category: 'Upper Back, Biceps', icon_name: 'sports-gymnastics', level: 'Intermediate', equipment: 'Bodyweight' },
+      { name: 'Chin-Up', category: 'Upper Back, Biceps', icon_name: 'sports-gymnastics', level: 'Intermediate', equipment: 'Bodyweight' },
       { name: 'Barbell Back Squat', category: 'Quads, Glutes, Hamstrings', icon_name: 'fitness-center', level: 'Intermediate', equipment: 'Barbell' },
       { name: 'Romanian Deadlift', category: 'Hamstrings, Glutes', icon_name: 'fitness-center', level: 'Intermediate', equipment: 'Barbell' },
-      { name: 'Dips', category: 'Triceps, Chest', icon_name: 'sports_gymnastics', level: 'Intermediate', equipment: 'Bodyweight' },
+      { name: 'Dips', category: 'Triceps, Chest', icon_name: 'sports-gymnastics', level: 'Intermediate', equipment: 'Bodyweight' },
       { name: 'Arnold Press', category: 'Shoulders', icon_name: 'fitness-center', level: 'Intermediate', equipment: 'Dumbbell' },
       { name: 'Barbell Row', category: 'Upper Back', icon_name: 'fitness-center', level: 'Intermediate', equipment: 'Barbell' },
       { name: 'T-Bar Row', category: 'Upper Back, Traps', icon_name: 'fitness-center', level: 'Intermediate', equipment: 'Barbell' },
@@ -174,9 +190,9 @@ export function initDatabase() {
       { name: 'Bulgarian Split Squat', category: 'Quads, Glutes', icon_name: 'fitness-center', level: 'Intermediate', equipment: 'Dumbbell' },
       { name: 'Weighted Walking Lunge', category: 'Quads, Glutes, Hamstrings', icon_name: 'fitness-center', level: 'Intermediate', equipment: 'Dumbbell' },
       { name: 'Barbell Hip Thrust', category: 'Glutes, Hamstrings', icon_name: 'fitness-center', level: 'Intermediate', equipment: 'Barbell' },
-      { name: 'Box Jump', category: 'Quads, Calves', icon_name: 'sports_gymnastics', level: 'Intermediate', equipment: 'Bodyweight' },
-      { name: 'Hanging Knee Raise', category: 'Core', icon_name: 'sports_gymnastics', level: 'Intermediate', equipment: 'Bodyweight' },
-      { name: 'Russian Twist', category: 'Core, Obliques', icon_name: 'sports_gymnastics', level: 'Intermediate', equipment: 'Bodyweight' },
+      { name: 'Box Jump', category: 'Quads, Calves', icon_name: 'sports-gymnastics', level: 'Intermediate', equipment: 'Bodyweight' },
+      { name: 'Hanging Knee Raise', category: 'Core', icon_name: 'sports-gymnastics', level: 'Intermediate', equipment: 'Bodyweight' },
+      { name: 'Russian Twist', category: 'Core, Obliques', icon_name: 'sports-gymnastics', level: 'Intermediate', equipment: 'Bodyweight' },
       { name: 'Cable Woodchop', category: 'Core, Obliques', icon_name: 'fitness-center', level: 'Intermediate', equipment: 'Cable' },
       { name: 'Battle Ropes', category: 'Full Body', icon_name: 'fitness-center', level: 'Intermediate', equipment: 'Other' },
       { name: 'Kettlebell Swing', category: 'Glutes, Hamstrings, Core', icon_name: 'fitness-center', level: 'Intermediate', equipment: 'Kettlebell' },
@@ -194,11 +210,11 @@ export function initDatabase() {
       { name: 'Incline Barbell Press', category: 'Chest, Shoulders', icon_name: 'fitness-center', level: 'Advanced', equipment: 'Barbell' },
       { name: "Farmer's Walk", category: 'Full Body, Traps, Forearms', icon_name: 'fitness-center', level: 'Advanced', equipment: 'Dumbbell' },
       { name: 'Trap Bar Deadlift', category: 'Full Body, Quads', icon_name: 'fitness-center', level: 'Advanced', equipment: 'Barbell' },
-      { name: 'Pistol Squat', category: 'Quads, Glutes, Core', icon_name: 'sports_gymnastics', level: 'Advanced', equipment: 'Bodyweight' },
-      { name: 'Nordic Curl', category: 'Hamstrings', icon_name: 'sports_gymnastics', level: 'Advanced', equipment: 'Bodyweight' },
+      { name: 'Pistol Squat', category: 'Quads, Glutes, Core', icon_name: 'sports-gymnastics', level: 'Advanced', equipment: 'Bodyweight' },
+      { name: 'Nordic Curl', category: 'Hamstrings', icon_name: 'sports-gymnastics', level: 'Advanced', equipment: 'Bodyweight' },
       { name: 'Good Morning', category: 'Hamstrings, Lower Back', icon_name: 'fitness-center', level: 'Advanced', equipment: 'Barbell' },
-      { name: 'Dragon Flag', category: 'Core', icon_name: 'sports_gymnastics', level: 'Advanced', equipment: 'Bodyweight' },
-      { name: 'Hanging Leg Raise', category: 'Core', icon_name: 'sports_gymnastics', level: 'Advanced', equipment: 'Bodyweight' },
+      { name: 'Dragon Flag', category: 'Core', icon_name: 'sports-gymnastics', level: 'Advanced', equipment: 'Bodyweight' },
+      { name: 'Hanging Leg Raise', category: 'Core', icon_name: 'sports-gymnastics', level: 'Advanced', equipment: 'Bodyweight' },
       { name: 'Zercher Squat', category: 'Quads, Core', icon_name: 'fitness-center', level: 'Advanced', equipment: 'Barbell' },
       { name: 'Rack Pull', category: 'Upper Back, Traps', icon_name: 'fitness-center', level: 'Advanced', equipment: 'Barbell' },
       { name: 'Single Leg Deadlift', category: 'Hamstrings, Glutes, Core', icon_name: 'fitness-center', level: 'Advanced', equipment: 'Barbell' },
@@ -214,19 +230,19 @@ export function initDatabase() {
       { name: 'Seal Row', category: 'Upper Back', icon_name: 'fitness-center', level: 'Advanced', equipment: 'Barbell' },
       { name: 'Lat Pull-Over', category: 'Upper Back, Chest', icon_name: 'fitness-center', level: 'Advanced', equipment: 'Cable' },
       { name: 'Meadows Row', category: 'Upper Back, Traps', icon_name: 'fitness-center', level: 'Advanced', equipment: 'Barbell' },
-      { name: 'Clean & Jerk', category: 'Full Body', icon_name: 'emoji_events', level: 'Expert', equipment: 'Olympic' },
-      { name: 'Snatch', category: 'Full Body', icon_name: 'emoji_events', level: 'Expert', equipment: 'Olympic' },
-      { name: 'Power Clean', category: 'Full Body', icon_name: 'emoji_events', level: 'Expert', equipment: 'Olympic' },
-      { name: 'Power Snatch', category: 'Full Body', icon_name: 'emoji_events', level: 'Expert', equipment: 'Olympic' },
-      { name: 'Handstand Push-Up', category: 'Shoulders, Triceps', icon_name: 'sports_gymnastics', level: 'Expert', equipment: 'Bodyweight' },
-      { name: 'One-Arm Push-Up', category: 'Chest, Triceps, Core', icon_name: 'sports_gymnastics', level: 'Expert', equipment: 'Bodyweight' },
-      { name: 'One-Arm Pull-Up', category: 'Upper Back, Biceps', icon_name: 'sports_gymnastics', level: 'Expert', equipment: 'Bodyweight' },
-      { name: 'Planche Push-Up', category: 'Chest, Shoulders, Core', icon_name: 'sports_gymnastics', level: 'Expert', equipment: 'Bodyweight' },
-      { name: 'Front Lever', category: 'Upper Back, Core', icon_name: 'sports_gymnastics', level: 'Expert', equipment: 'Bodyweight' },
-      { name: 'Back Lever', category: 'Upper Back, Core', icon_name: 'sports_gymnastics', level: 'Expert', equipment: 'Bodyweight' },
-      { name: 'Human Flag', category: 'Core, Shoulders', icon_name: 'sports_gymnastics', level: 'Expert', equipment: 'Bodyweight' },
+      { name: 'Clean & Jerk', category: 'Full Body', icon_name: 'emoji-events', level: 'Expert', equipment: 'Olympic' },
+      { name: 'Snatch', category: 'Full Body', icon_name: 'emoji-events', level: 'Expert', equipment: 'Olympic' },
+      { name: 'Power Clean', category: 'Full Body', icon_name: 'emoji-events', level: 'Expert', equipment: 'Olympic' },
+      { name: 'Power Snatch', category: 'Full Body', icon_name: 'emoji-events', level: 'Expert', equipment: 'Olympic' },
+      { name: 'Handstand Push-Up', category: 'Shoulders, Triceps', icon_name: 'sports-gymnastics', level: 'Expert', equipment: 'Bodyweight' },
+      { name: 'One-Arm Push-Up', category: 'Chest, Triceps, Core', icon_name: 'sports-gymnastics', level: 'Expert', equipment: 'Bodyweight' },
+      { name: 'One-Arm Pull-Up', category: 'Upper Back, Biceps', icon_name: 'sports-gymnastics', level: 'Expert', equipment: 'Bodyweight' },
+      { name: 'Planche Push-Up', category: 'Chest, Shoulders, Core', icon_name: 'sports-gymnastics', level: 'Expert', equipment: 'Bodyweight' },
+      { name: 'Front Lever', category: 'Upper Back, Core', icon_name: 'sports-gymnastics', level: 'Expert', equipment: 'Bodyweight' },
+      { name: 'Back Lever', category: 'Upper Back, Core', icon_name: 'sports-gymnastics', level: 'Expert', equipment: 'Bodyweight' },
+      { name: 'Human Flag', category: 'Core, Shoulders', icon_name: 'sports-gymnastics', level: 'Expert', equipment: 'Bodyweight' },
       { name: 'Ring Muscle-Up', category: 'Upper Back, Chest, Triceps', icon_name: 'fitness-center', level: 'Expert', equipment: 'Other' },
-      { name: 'Bar Muscle-Up', category: 'Upper Back, Chest, Triceps', icon_name: 'sports_gymnastics', level: 'Expert', equipment: 'Bodyweight' },
+      { name: 'Bar Muscle-Up', category: 'Upper Back, Chest, Triceps', icon_name: 'sports-gymnastics', level: 'Expert', equipment: 'Bodyweight' },
       { name: 'Atlas Stone Lift', category: 'Full Body', icon_name: 'fitness-center', level: 'Expert', equipment: 'Other' },
       { name: 'Tire Flip', category: 'Full Body', icon_name: 'fitness-center', level: 'Expert', equipment: 'Other' },
       { name: 'Yoke Walk', category: 'Full Body, Core', icon_name: 'fitness-center', level: 'Expert', equipment: 'Other' },

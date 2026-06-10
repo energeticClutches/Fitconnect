@@ -15,11 +15,13 @@ import { useStore } from '../../core/store';
 import { Colors, Rounded, Typography, Spacing } from '../../constants/theme';
 import { GlassCard } from '../../shared/GlassCard';
 import { toDisplayWeight } from '../../utils/unitConversion';
+import { StatsCollectionModal } from '../../components/StatsCollectionModal';
 
 export default function HomeDashboard() {
   const router = useRouter();
   const user = useStore(state => state.user);
   const startWorkout = useStore(state => state.startWorkout);
+  const needsStatsUpdate = useStore(state => state.needsStatsUpdate);
   const getHeatmapData = useStore(state => state.getHeatmapData);
   const getHistory = useStore(state => state.getHistory);
   const getPersonalRecords = useStore(state => state.getPersonalRecords);
@@ -177,7 +179,6 @@ export default function HomeDashboard() {
           </GlassCard>
           
           {/* Bento Item 3 (Double width) */}
-          {/* Bento Item 3 (Double width) */}
           <TouchableOpacity 
             style={[styles.bentoItem, styles.bentoDouble]} 
             activeOpacity={0.8}
@@ -198,6 +199,12 @@ export default function HomeDashboard() {
         </View>
 
       </ScrollView>
+
+      {/* Monthly Stats Update Prompt */}
+      <StatsCollectionModal 
+        visible={needsStatsUpdate && user !== null}
+        onComplete={() => {}} // Store action handles state dismissal
+      />
 
       {/* Floating Action Button (FAB) */}
       <View style={styles.fabContainer}>
