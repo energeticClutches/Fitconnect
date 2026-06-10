@@ -2,10 +2,12 @@ import React from 'react';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 export default function RootLayout() {
   return (
-    <View style={{ flex: 1, backgroundColor: '#000000' }}>
+    <SafeAreaProvider>
+      <View style={{ flex: 1, backgroundColor: '#000000' }}>
       <StatusBar style="light" />
       <Stack
         screenOptions={{
@@ -37,6 +39,7 @@ export default function RootLayout() {
         {/* Completion celebration screen */}
         <Stack.Screen name="completion" options={{ gestureEnabled: false }} />
       </Stack>
-    </View>
+      </View>
+    </SafeAreaProvider>
   );
 }

@@ -5,9 +5,9 @@ import {
   View, 
   TextInput, 
   TouchableOpacity,
-  ScrollView,
-  SafeAreaView
+  ScrollView
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { MaterialIcons } from '@expo/vector-icons';
 import { Colors, Rounded, Typography, Spacing } from '../constants/theme';
@@ -298,7 +298,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     textAlign: 'center',
     width: '100%',
-    height: 36,
+    height: 48,
+    paddingVertical: 0,
   },
   barText: {
     ...Typography.labelSm,

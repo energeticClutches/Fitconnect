@@ -78,6 +78,7 @@ const styles = StyleSheet.create({
     flex: 1,
     height: '100%',
     color: Colors.text,
+    paddingVertical: 0,
     ...Typography.bodyLg,
   },
 });

@@ -6,9 +6,9 @@ import {
   ScrollView, 
   Image, 
   TouchableOpacity,
-  SafeAreaView,
   Platform
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useStore } from '../../core/store';
@@ -70,6 +70,13 @@ export default function HomeDashboard() {
     }
   };
 
+  const getGreeting = () => {
+    const hour = new Date().getHours();
+    if (hour < 12) return 'Good morning,';
+    if (hour < 17) return 'Good afternoon,';
+    return 'Good evening,';
+  };
+
   return (
     <SafeAreaView style={styles.safeArea}>
       {/* Top App Bar */}
@@ -80,7 +87,7 @@ export default function HomeDashboard() {
             style={styles.avatar} 
           />
           <View>
-            <Text style={styles.greeting}>Good morning,</Text>
+            <Text style={styles.greeting}>{getGreeting()}</Text>
             <Text style={styles.username}>{user?.username || 'Alex'}</Text>
           </View>
         </View>

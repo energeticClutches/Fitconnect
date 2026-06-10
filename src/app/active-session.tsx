@@ -8,10 +8,10 @@ import {
   TextInput,
   Modal,
   FlatList,
-  SafeAreaView,
   KeyboardAvoidingView,
   Platform
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useStore } from '../core/store';
@@ -41,6 +41,30 @@ export default function ActiveSession() {
   // Finish Confirmation Modal state
   const [finishModalVisible, setFinishModalVisible] = useState(false);
   const [intensity, setIntensity] = useState(3); // 1-5 scale
+
+  // Rest Timer state
+  const [restTimeLeft, setRestTimeLeft] = useState(0);
+  const [isResting, setIsResting] = useState(false);
+  const [activeRestSet, setActiveRestSet] = useState<{exIdx: number, setIdx: number} | null>(null);
+  const REST_DURATION = 60;
+
+  useEffect(() => {
+    let interval: any;
+    if (isResting && restTimeLeft > 0) {
+      interval = setInterval(() => {
+        setRestTimeLeft(prev => {
+          if (prev <= 1) {
+            setIsResting(false);
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+    } else if (restTimeLeft <= 0) {
+      setIsResting(false);
+    }
+    return () => clearInterval(interval);
+  }, [isResting, restTimeLeft]);
 
   useEffect(() => {
     if (!activeSession) {
@@ -74,12 +98,16 @@ export default function ActiveSession() {
   };
 
   const handleFinish = () => {
+    setIsResting(false);
+    setActiveRestSet(null);
     finishWorkout(intensity);
     setFinishModalVisible(false);
     router.replace('/completion');
   };
 
   const handleCancel = () => {
+    setIsResting(false);
+    setActiveRestSet(null);
     cancelWorkout();
     router.replace('/(tabs)/home');
   };
@@ -162,60 +190,94 @@ export default function ActiveSession() {
 
               {/* Sets List */}
               {ex.sets.map((set, setIdx) => (
-                <View key={setIdx} style={[
-                  styles.setRow,
-                  set.isCompleted && styles.setRowCompleted
-                ]}>
-                  {/* Index/Label */}
-                  <TouchableOpacity 
-                    onPress={() => updateSet(exIdx, setIdx, { isWarmup: !set.isWarmup })}
-                    style={[styles.setIndexBtn, set.isWarmup && styles.setWarmupBadge]}
-                  >
-                    <Text style={[styles.setIndexText, set.isWarmup && styles.setWarmupText]}>
-                      {set.isWarmup ? 'W' : setIdx + 1}
-                    </Text>
-                  </TouchableOpacity>
-
-                  {/* Weight Input */}
-                  <TextInput
-                    style={[styles.setInput, { flex: 1 }]}
-                    value={set.weight.toString()}
-                    onChangeText={(txt) => {
-                      const val = parseFloat(txt) || 0;
-                      updateSet(exIdx, setIdx, { weight: val });
-                    }}
-                    keyboardType="numeric"
-                    placeholder="0"
-                    keyboardAppearance="dark"
-                  />
-
-                  {/* Reps Input */}
-                  <TextInput
-                    style={[styles.setInput, { flex: 1 }]}
-                    value={set.reps.toString()}
-                    onChangeText={(txt) => {
-                      const val = parseInt(txt) || 0;
-                      updateSet(exIdx, setIdx, { reps: val });
-                    }}
-                    keyboardType="numeric"
-                    placeholder="0"
-                    keyboardAppearance="dark"
-                  />
-
-                  {/* Check / Delete Controls */}
-                  <View style={styles.setActionRow}>
+                <View key={setIdx}>
+                  <View style={[
+                    styles.setRow,
+                    set.isCompleted && styles.setRowCompleted
+                  ]}>
+                    {/* Index/Label */}
                     <TouchableOpacity 
-                      onLongPress={() => removeSetFromExercise(exIdx, setIdx)}
-                      onPress={() => updateSet(exIdx, setIdx, { isCompleted: !set.isCompleted })}
-                      style={[
-                        styles.checkCircle,
-                        set.isCompleted && styles.checkCircleChecked
-                      ]}
-                      activeOpacity={0.7}
+                      onPress={() => updateSet(exIdx, setIdx, { isWarmup: !set.isWarmup })}
+                      style={[styles.setIndexBtn, set.isWarmup && styles.setWarmupBadge]}
                     >
-                      {set.isCompleted && <MaterialIcons name="done" size={14} color="#000000" />}
+                      <Text style={[styles.setIndexText, set.isWarmup && styles.setWarmupText]}>
+                        {set.isWarmup ? 'W' : setIdx + 1}
+                      </Text>
                     </TouchableOpacity>
+
+                    {/* Weight Input */}
+                    <TextInput
+                      style={[styles.setInput, { flex: 1 }]}
+                      value={set.weight.toString()}
+                      onChangeText={(txt) => {
+                        const val = parseFloat(txt) || 0;
+                        updateSet(exIdx, setIdx, { weight: val });
+                      }}
+                      keyboardType="numeric"
+                      placeholder="0"
+                      keyboardAppearance="dark"
+                    />
+
+                    {/* Reps Input */}
+                    <TextInput
+                      style={[styles.setInput, { flex: 1 }]}
+                      value={set.reps.toString()}
+                      onChangeText={(txt) => {
+                        const val = parseInt(txt) || 0;
+                        updateSet(exIdx, setIdx, { reps: val });
+                      }}
+                      keyboardType="numeric"
+                      placeholder="0"
+                      keyboardAppearance="dark"
+                    />
+
+                    {/* Check / Delete Controls */}
+                    <View style={styles.setActionRow}>
+                      <TouchableOpacity 
+                        onLongPress={() => removeSetFromExercise(exIdx, setIdx)}
+                        onPress={() => {
+                          const newCompletedStatus = !set.isCompleted;
+                          updateSet(exIdx, setIdx, { isCompleted: newCompletedStatus });
+                          if (newCompletedStatus) {
+                            setRestTimeLeft(REST_DURATION);
+                            setIsResting(true);
+                            setActiveRestSet({ exIdx, setIdx });
+                          } else {
+                            if (activeRestSet?.exIdx === exIdx && activeRestSet?.setIdx === setIdx) {
+                              setIsResting(false);
+                              setRestTimeLeft(0);
+                              setActiveRestSet(null);
+                            }
+                          }
+                        }}
+                        style={[
+                          styles.checkCircle,
+                          set.isCompleted && styles.checkCircleChecked
+                        ]}
+                        activeOpacity={0.7}
+                      >
+                        {set.isCompleted && <MaterialIcons name="done" size={14} color="#000000" />}
+                      </TouchableOpacity>
+                    </View>
                   </View>
+
+                  {/* Inline Rest Timer */}
+                  {isResting && activeRestSet?.exIdx === exIdx && activeRestSet?.setIdx === setIdx && (
+                    <View style={styles.inlineRestContainer}>
+                      <MaterialIcons name="timer" size={16} color={Colors.primary} />
+                      <Text style={styles.inlineRestText}>Resting: {formatTimer(restTimeLeft)}</Text>
+                      <TouchableOpacity 
+                        style={styles.inlineSkipBtn}
+                        onPress={() => {
+                          setIsResting(false);
+                          setRestTimeLeft(0);
+                          setActiveRestSet(null);
+                        }}
+                      >
+                        <Text style={styles.inlineSkipText}>Skip</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
                 </View>
               ))}
 
@@ -241,6 +303,8 @@ export default function ActiveSession() {
           />
 
         </ScrollView>
+
+
 
         {/* 1. EXERCISE SELECTION MODAL OVERLAY */}
         <Modal
@@ -500,7 +564,9 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.05)',
     borderWidth: 1,
     borderRadius: Rounded.sm,
-    height: 36,
+    height: 40,
+    paddingVertical: 0,
+    paddingHorizontal: Spacing.xs,
     color: Colors.text,
     textAlign: 'center',
     ...Typography.bodyLg,
@@ -649,5 +715,35 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
     width: '100%',
     marginTop: Spacing.xs,
+  },
+  inlineRestContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(202, 243, 0, 0.05)',
+    paddingVertical: Spacing.xs,
+    paddingHorizontal: Spacing.sm,
+    borderRadius: Rounded.sm,
+    marginTop: 4,
+    marginBottom: 4,
+    borderWidth: 1,
+    borderColor: 'rgba(202, 243, 0, 0.1)',
+  },
+  inlineRestText: {
+    ...Typography.labelMd,
+    color: Colors.primary,
+    fontWeight: '600',
+    flex: 1,
+    marginLeft: Spacing.xs,
+  },
+  inlineSkipBtn: {
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 4,
+    borderRadius: Rounded.sm,
+  },
+  inlineSkipText: {
+    ...Typography.labelSm,
+    color: '#ffffff',
+    fontWeight: '600',
   },
 });
