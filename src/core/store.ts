@@ -26,6 +26,8 @@ export interface WorkoutExerciseState {
   name: string;
   category: string;
   iconName: string;
+  level?: string;
+  equipment?: string;
   sets: ExerciseSetState[];
 }
 
@@ -161,7 +163,7 @@ export const useStore = create<FitConnectStore>((set, get) => ({
     if (templateId) {
       // Load exercises from template
       const tempExs = db.getAllSync<any>(`
-        SELECT te.exercise_id, e.name, e.category, e.icon_name
+        SELECT te.exercise_id, e.name, e.category, e.icon_name, e.level, e.equipment
         FROM TemplateExercise te
         JOIN Exercise e ON te.exercise_id = e.id
         WHERE te.template_id = ?
@@ -173,6 +175,8 @@ export const useStore = create<FitConnectStore>((set, get) => ({
         name: te.name,
         category: te.category,
         iconName: te.icon_name,
+        level: te.level,
+        equipment: te.equipment,
         sets: [
           { setIndex: 0, weight: 135, reps: 10, isCompleted: false, isWarmup: false, isFailure: false }
         ]
@@ -208,6 +212,8 @@ export const useStore = create<FitConnectStore>((set, get) => ({
       name: ex.name,
       category: ex.category,
       iconName: ex.icon_name,
+      level: ex.level,
+      equipment: ex.equipment,
       sets: [
         { setIndex: 0, weight: 135, reps: 10, isCompleted: false, isWarmup: false, isFailure: false }
       ]

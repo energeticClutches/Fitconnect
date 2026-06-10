@@ -1,0 +1,256 @@
+
+<h2 class="sr-only">FitConnect Exercise Library — 115 exercises across Beginner, Intermediate, Advanced, and Expert difficulty levels with muscle group and equipment filters</h2>
+
+<style>
+:root{
+  --beg:#0F6E56;--beg-bg:#E1F5EE;
+  --int:#185FA5;--int-bg:#E6F1FB;
+  --adv:#854F0B;--adv-bg:#FAEEDA;
+  --exp:#993C1D;--exp-bg:#FAECE7;
+}
+@media(prefers-color-scheme:dark){:root{
+  --beg:#5DCAA5;--beg-bg:rgba(4,52,44,.5);
+  --int:#85B7EB;--int-bg:rgba(4,44,83,.5);
+  --adv:#EF9F27;--adv-bg:rgba(65,36,2,.5);
+  --exp:#F0997B;--exp-bg:rgba(74,27,12,.5);
+}}
+*{box-sizing:border-box;margin:0;padding:0;}
+.sr{border:0;clip:rect(0 0 0 0);height:1px;margin:-1px;overflow:hidden;padding:0;position:absolute;width:1px;}
+.hdr{padding:1rem 0 .5rem;display:flex;align-items:center;gap:10px;}
+.hdr-ico{font-size:22px;color:var(--color-text-secondary);}
+.hdr-ttl{font-size:18px;font-weight:500;color:var(--color-text-primary);}
+.hdr-sub{font-size:12px;color:var(--color-text-tertiary);margin-top:2px;}
+.si{position:relative;margin:12px 0 14px;}
+.si .ico{position:absolute;left:11px;top:50%;transform:translateY(-50%);font-size:16px;color:var(--color-text-tertiary);pointer-events:none;}
+.si input{width:100%;padding:9px 12px 9px 36px;border:.5px solid var(--color-border-secondary);border-radius:var(--border-radius-md);background:var(--color-background-primary);color:var(--color-text-primary);font-size:14px;font-family:var(--font-sans);outline:none;}
+.si input:focus{border-color:var(--color-border-primary);}
+.row{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:3px;}
+.row::-webkit-scrollbar{display:none;}
+.pill{display:inline-flex;align-items:center;gap:5px;padding:5px 13px;border-radius:100px;border:.5px solid var(--color-border-secondary);background:var(--color-background-primary);color:var(--color-text-secondary);font-size:12px;font-weight:500;font-family:var(--font-sans);cursor:pointer;white-space:nowrap;flex-shrink:0;}
+.pill:hover{background:var(--color-background-secondary);}
+.pill.a-all{background:var(--color-background-secondary);border-color:var(--color-border-primary);color:var(--color-text-primary);}
+.pill.a-beg{background:var(--beg-bg);border-color:var(--beg);color:var(--beg);}
+.pill.a-int{background:var(--int-bg);border-color:var(--int);color:var(--int);}
+.pill.a-adv{background:var(--adv-bg);border-color:var(--adv);color:var(--adv);}
+.pill.a-exp{background:var(--exp-bg);border-color:var(--exp);color:var(--exp);}
+.pill.a-mus{background:var(--color-background-secondary);border-color:var(--color-border-primary);color:var(--color-text-primary);}
+.cntbg{background:rgba(127,127,127,.13);border-radius:100px;font-size:11px;padding:1px 7px;font-weight:600;}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:9px;}
+.card{background:var(--color-background-primary);border:.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-lg);padding:12px 13px;}
+.card-row{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:8px;}
+.card-name{font-size:13px;font-weight:500;line-height:1.35;flex:1;color:var(--color-text-primary);}
+.badge{font-size:10px;font-weight:500;padding:2px 7px;border-radius:var(--border-radius-md);white-space:nowrap;flex-shrink:0;}
+.b-beg{background:var(--beg-bg);color:var(--beg);}
+.b-int{background:var(--int-bg);color:var(--int);}
+.b-adv{background:var(--adv-bg);color:var(--adv);}
+.b-exp{background:var(--exp-bg);color:var(--exp);}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px;}
+.chip{font-size:10px;padding:2px 7px;border-radius:4px;border:.5px solid var(--color-border-tertiary);color:var(--color-text-secondary);}
+.equip{font-size:11px;color:var(--color-text-tertiary);padding-top:7px;border-top:.5px solid var(--color-border-tertiary);display:flex;align-items:center;gap:4px;}
+.cnt{font-size:12px;color:var(--color-text-tertiary);margin:0 0 10px;}
+.empty{display:none;text-align:center;padding:40px 0;color:var(--color-text-secondary);}
+.empty i{font-size:28px;display:block;margin-bottom:8px;}
+.rst{margin-top:10px;font-size:13px;padding:6px 16px;border-radius:var(--border-radius-md);border:.5px solid var(--color-border-secondary);background:var(--color-background-primary);color:var(--color-text-primary);cursor:pointer;font-family:var(--font-sans);}
+</style>
+
+<div class="hdr">
+  <i class="ti ti-barbell hdr-ico" aria-hidden="true"></i>
+  <div>
+    <div class="hdr-ttl">Exercise Library</div>
+    <div class="hdr-sub">115 exercises · 4 levels · 17 muscle groups</div>
+  </div>
+</div>
+
+<div class="si">
+  <i class="ti ti-search ico" aria-hidden="true"></i>
+  <input id="q" type="text" placeholder="Search by name, muscle, or equipment…" aria-label="Search exercises"/>
+</div>
+
+<div class="row" id="lvlRow" role="group" aria-label="Filter by level" style="margin-bottom:8px;"></div>
+<div class="row" id="musRow" role="group" aria-label="Filter by muscle" style="margin:0 0 14px;"></div>
+
+<p class="cnt" id="cnt"></p>
+<div class="grid" id="grid"></div>
+<div class="empty" id="empty">
+  <i class="ti ti-mood-sad" aria-hidden="true"></i>
+  <div>No exercises match your filters</div>
+  <button class="rst" onclick="resetAll()">Clear filters</button>
+</div>
+
+<script>
+const D=[
+{id:1,n:"Push-Up",l:"Beginner",m:["Chest","Triceps","Shoulders"],e:"Bodyweight"},
+{id:2,n:"Knee Push-Up",l:"Beginner",m:["Chest","Triceps"],e:"Bodyweight"},
+{id:3,n:"Bodyweight Squat",l:"Beginner",m:["Quads","Glutes","Hamstrings"],e:"Bodyweight"},
+{id:4,n:"Glute Bridge",l:"Beginner",m:["Glutes","Hamstrings"],e:"Bodyweight"},
+{id:5,n:"Plank",l:"Beginner",m:["Core"],e:"Bodyweight"},
+{id:6,n:"Side Plank",l:"Beginner",m:["Core","Obliques"],e:"Bodyweight"},
+{id:7,n:"Superman Hold",l:"Beginner",m:["Lower Back","Glutes"],e:"Bodyweight"},
+{id:8,n:"Bird Dog",l:"Beginner",m:["Core","Lower Back"],e:"Bodyweight"},
+{id:9,n:"Dead Bug",l:"Beginner",m:["Core"],e:"Bodyweight"},
+{id:10,n:"Wall Sit",l:"Beginner",m:["Quads","Glutes"],e:"Bodyweight"},
+{id:11,n:"Jumping Jacks",l:"Beginner",m:["Full Body"],e:"Bodyweight"},
+{id:12,n:"Step-Up",l:"Beginner",m:["Quads","Glutes"],e:"Bodyweight"},
+{id:13,n:"Reverse Lunge",l:"Beginner",m:["Quads","Glutes","Hamstrings"],e:"Bodyweight"},
+{id:14,n:"Calf Raise",l:"Beginner",m:["Calves"],e:"Bodyweight"},
+{id:15,n:"Dumbbell Bicep Curl",l:"Beginner",m:["Biceps"],e:"Dumbbell"},
+{id:16,n:"Hammer Curl",l:"Beginner",m:["Biceps","Forearms"],e:"Dumbbell"},
+{id:17,n:"Dumbbell Shoulder Press",l:"Beginner",m:["Shoulders"],e:"Dumbbell"},
+{id:18,n:"Lateral Raise",l:"Beginner",m:["Shoulders"],e:"Dumbbell"},
+{id:19,n:"Single-Arm DB Row",l:"Beginner",m:["Upper Back"],e:"Dumbbell"},
+{id:20,n:"Chest Press Machine",l:"Beginner",m:["Chest","Triceps"],e:"Machine"},
+{id:21,n:"Lat Pulldown",l:"Beginner",m:["Upper Back","Biceps"],e:"Cable"},
+{id:22,n:"Seated Cable Row",l:"Beginner",m:["Upper Back"],e:"Cable"},
+{id:23,n:"Tricep Pushdown",l:"Beginner",m:["Triceps"],e:"Cable"},
+{id:24,n:"Leg Press",l:"Beginner",m:["Quads","Glutes"],e:"Machine"},
+{id:25,n:"Leg Curl Machine",l:"Beginner",m:["Hamstrings"],e:"Machine"},
+{id:26,n:"Seated Calf Raise",l:"Beginner",m:["Calves"],e:"Machine"},
+{id:27,n:"Hyperextension",l:"Beginner",m:["Lower Back","Glutes"],e:"Bodyweight"},
+{id:28,n:"Face Pull",l:"Beginner",m:["Rear Delts","Traps"],e:"Cable"},
+{id:29,n:"Mountain Climbers",l:"Beginner",m:["Core","Full Body"],e:"Bodyweight"},
+{id:30,n:"Band Hip Circle",l:"Beginner",m:["Glutes"],e:"Bands"},
+{id:31,n:"Barbell Bench Press",l:"Intermediate",m:["Chest","Triceps","Shoulders"],e:"Barbell"},
+{id:32,n:"Incline Dumbbell Press",l:"Intermediate",m:["Chest","Shoulders"],e:"Dumbbell"},
+{id:33,n:"Decline Push-Up",l:"Intermediate",m:["Chest","Triceps"],e:"Bodyweight"},
+{id:34,n:"Pull-Up",l:"Intermediate",m:["Upper Back","Biceps"],e:"Bodyweight"},
+{id:35,n:"Chin-Up",l:"Intermediate",m:["Upper Back","Biceps"],e:"Bodyweight"},
+{id:36,n:"Barbell Back Squat",l:"Intermediate",m:["Quads","Glutes","Hamstrings"],e:"Barbell"},
+{id:37,n:"Romanian Deadlift",l:"Intermediate",m:["Hamstrings","Glutes"],e:"Barbell"},
+{id:38,n:"Dips",l:"Intermediate",m:["Triceps","Chest"],e:"Bodyweight"},
+{id:39,n:"Arnold Press",l:"Intermediate",m:["Shoulders"],e:"Dumbbell"},
+{id:40,n:"Barbell Row",l:"Intermediate",m:["Upper Back"],e:"Barbell"},
+{id:41,n:"T-Bar Row",l:"Intermediate",m:["Upper Back","Traps"],e:"Barbell"},
+{id:42,n:"Cable Flye",l:"Intermediate",m:["Chest"],e:"Cable"},
+{id:43,n:"Preacher Curl",l:"Intermediate",m:["Biceps"],e:"Barbell"},
+{id:44,n:"Skull Crusher",l:"Intermediate",m:["Triceps"],e:"Barbell"},
+{id:45,n:"Barbell Military Press",l:"Intermediate",m:["Shoulders","Triceps"],e:"Barbell"},
+{id:46,n:"Front Raise",l:"Intermediate",m:["Shoulders"],e:"Dumbbell"},
+{id:47,n:"Reverse Flye",l:"Intermediate",m:["Rear Delts"],e:"Dumbbell"},
+{id:48,n:"Bulgarian Split Squat",l:"Intermediate",m:["Quads","Glutes"],e:"Dumbbell"},
+{id:49,n:"Weighted Walking Lunge",l:"Intermediate",m:["Quads","Glutes","Hamstrings"],e:"Dumbbell"},
+{id:50,n:"Barbell Hip Thrust",l:"Intermediate",m:["Glutes","Hamstrings"],e:"Barbell"},
+{id:51,n:"Box Jump",l:"Intermediate",m:["Quads","Calves"],e:"Bodyweight"},
+{id:52,n:"Hanging Knee Raise",l:"Intermediate",m:["Core"],e:"Bodyweight"},
+{id:53,n:"Russian Twist",l:"Intermediate",m:["Core","Obliques"],e:"Bodyweight"},
+{id:54,n:"Cable Woodchop",l:"Intermediate",m:["Core","Obliques"],e:"Cable"},
+{id:55,n:"Battle Ropes",l:"Intermediate",m:["Full Body"],e:"Other"},
+{id:56,n:"Kettlebell Swing",l:"Intermediate",m:["Glutes","Hamstrings","Core"],e:"Kettlebell"},
+{id:57,n:"Goblet Squat",l:"Intermediate",m:["Quads","Glutes"],e:"Kettlebell"},
+{id:58,n:"Concentration Curl",l:"Intermediate",m:["Biceps"],e:"Dumbbell"},
+{id:59,n:"Close Grip Bench Press",l:"Intermediate",m:["Triceps","Chest"],e:"Barbell"},
+{id:60,n:"Z-Press",l:"Intermediate",m:["Shoulders","Core"],e:"Barbell"},
+{id:61,n:"Conventional Deadlift",l:"Advanced",m:["Full Body","Lower Back","Hamstrings"],e:"Barbell"},
+{id:62,n:"Sumo Deadlift",l:"Advanced",m:["Quads","Glutes","Lower Back"],e:"Barbell"},
+{id:63,n:"Front Squat",l:"Advanced",m:["Quads","Core"],e:"Barbell"},
+{id:64,n:"Paused Squat",l:"Advanced",m:["Quads","Glutes"],e:"Barbell"},
+{id:65,n:"Weighted Pull-Up",l:"Advanced",m:["Upper Back","Biceps"],e:"Barbell"},
+{id:66,n:"Weighted Dips",l:"Advanced",m:["Triceps","Chest"],e:"Other"},
+{id:67,n:"Pendlay Row",l:"Advanced",m:["Upper Back","Traps"],e:"Barbell"},
+{id:68,n:"Incline Barbell Press",l:"Advanced",m:["Chest","Shoulders"],e:"Barbell"},
+{id:69,n:"Farmer's Walk",l:"Advanced",m:["Full Body","Traps","Forearms"],e:"Dumbbell"},
+{id:70,n:"Trap Bar Deadlift",l:"Advanced",m:["Full Body","Quads"],e:"Barbell"},
+{id:71,n:"Pistol Squat",l:"Advanced",m:["Quads","Glutes","Core"],e:"Bodyweight"},
+{id:72,n:"Nordic Curl",l:"Advanced",m:["Hamstrings"],e:"Bodyweight"},
+{id:73,n:"Good Morning",l:"Advanced",m:["Hamstrings","Lower Back"],e:"Barbell"},
+{id:74,n:"Dragon Flag",l:"Advanced",m:["Core"],e:"Bodyweight"},
+{id:75,n:"Hanging Leg Raise",l:"Advanced",m:["Core"],e:"Bodyweight"},
+{id:76,n:"Zercher Squat",l:"Advanced",m:["Quads","Core"],e:"Barbell"},
+{id:77,n:"Rack Pull",l:"Advanced",m:["Upper Back","Traps"],e:"Barbell"},
+{id:78,n:"Single Leg Deadlift",l:"Advanced",m:["Hamstrings","Glutes","Core"],e:"Barbell"},
+{id:79,n:"Landmine Press",l:"Advanced",m:["Chest","Shoulders"],e:"Barbell"},
+{id:80,n:"Landmine Row",l:"Advanced",m:["Upper Back"],e:"Barbell"},
+{id:81,n:"Overhead Carry",l:"Advanced",m:["Full Body","Core"],e:"Dumbbell"},
+{id:82,n:"Cable Crunch",l:"Advanced",m:["Core"],e:"Cable"},
+{id:83,n:"GHD Sit-Up",l:"Advanced",m:["Core","Hip Flexors"],e:"Other"},
+{id:84,n:"Reverse Hyper",l:"Advanced",m:["Glutes","Hamstrings","Lower Back"],e:"Other"},
+{id:85,n:"Spider Curl",l:"Advanced",m:["Biceps"],e:"Dumbbell"},
+{id:86,n:"Jefferson Curl",l:"Advanced",m:["Hamstrings","Lower Back"],e:"Barbell"},
+{id:87,n:"Hatfield Squat",l:"Advanced",m:["Quads","Glutes"],e:"Barbell"},
+{id:88,n:"Seal Row",l:"Advanced",m:["Upper Back"],e:"Barbell"},
+{id:89,n:"Lat Pull-Over",l:"Advanced",m:["Upper Back","Chest"],e:"Cable"},
+{id:90,n:"Meadows Row",l:"Advanced",m:["Upper Back","Traps"],e:"Barbell"},
+{id:91,n:"Clean & Jerk",l:"Expert",m:["Full Body"],e:"Olympic"},
+{id:92,n:"Snatch",l:"Expert",m:["Full Body"],e:"Olympic"},
+{id:93,n:"Power Clean",l:"Expert",m:["Full Body"],e:"Olympic"},
+{id:94,n:"Power Snatch",l:"Expert",m:["Full Body"],e:"Olympic"},
+{id:95,n:"Handstand Push-Up",l:"Expert",m:["Shoulders","Triceps"],e:"Bodyweight"},
+{id:96,n:"One-Arm Push-Up",l:"Expert",m:["Chest","Triceps","Core"],e:"Bodyweight"},
+{id:97,n:"One-Arm Pull-Up",l:"Expert",m:["Upper Back","Biceps"],e:"Bodyweight"},
+{id:98,n:"Planche Push-Up",l:"Expert",m:["Chest","Shoulders","Core"],e:"Bodyweight"},
+{id:99,n:"Front Lever",l:"Expert",m:["Upper Back","Core"],e:"Bodyweight"},
+{id:100,n:"Back Lever",l:"Expert",m:["Upper Back","Core"],e:"Bodyweight"},
+{id:101,n:"Human Flag",l:"Expert",m:["Core","Shoulders"],e:"Bodyweight"},
+{id:102,n:"Ring Muscle-Up",l:"Expert",m:["Upper Back","Chest","Triceps"],e:"Other"},
+{id:103,n:"Bar Muscle-Up",l:"Expert",m:["Upper Back","Chest","Triceps"],e:"Bodyweight"},
+{id:104,n:"Atlas Stone Lift",l:"Expert",m:["Full Body"],e:"Other"},
+{id:105,n:"Tire Flip",l:"Expert",m:["Full Body"],e:"Other"},
+{id:106,n:"Yoke Walk",l:"Expert",m:["Full Body","Core"],e:"Other"},
+{id:107,n:"Log Press",l:"Expert",m:["Shoulders","Triceps"],e:"Other"},
+{id:108,n:"Safety Bar Squat",l:"Expert",m:["Quads","Glutes"],e:"Barbell"},
+{id:109,n:"Deficit Deadlift",l:"Expert",m:["Full Body","Hamstrings"],e:"Barbell"},
+{id:110,n:"Tempo Squat (5-0-5)",l:"Expert",m:["Quads","Glutes"],e:"Barbell"},
+{id:111,n:"Paused Deadlift",l:"Expert",m:["Full Body","Lower Back"],e:"Barbell"},
+{id:112,n:"Competition Bench Press",l:"Expert",m:["Chest","Triceps"],e:"Barbell"},
+{id:113,n:"Banded Deadlift",l:"Expert",m:["Full Body"],e:"Barbell"},
+{id:114,n:"Sumo High Pull",l:"Expert",m:["Full Body","Shoulders"],e:"Barbell"},
+{id:115,n:"Weighted GHD Extension",l:"Expert",m:["Glutes","Hamstrings","Lower Back"],e:"Other"},
+];
+
+const LM={All:'a-all',Beginner:'a-beg',Intermediate:'a-int',Advanced:'a-adv',Expert:'a-exp'};
+const BM={Beginner:'b-beg',Intermediate:'b-int',Advanced:'b-adv',Expert:'b-exp'};
+const LEVELS=['All','Beginner','Intermediate','Advanced','Expert'];
+const EQUIP_ICO={Bodyweight:'ti-run',Barbell:'ti-barbell',Dumbbell:'ti-barbell',Machine:'ti-settings-2',Cable:'ti-wave-sine',Kettlebell:'ti-circles-relation',Olympic:'ti-trophy',Bands:'ti-arrows-diff',Other:'ti-dots'};
+
+let sL='All',sM='All',sQ='';
+
+function allMus(){
+  const s=new Set();
+  D.forEach(d=>d.m.forEach(m=>s.add(m)));
+  return['All',...[...s].sort()];
+}
+function lCount(l){return l==='All'?D.length:D.filter(d=>d.l===l).length;}
+function filtered(){
+  const q=sQ.toLowerCase().trim();
+  return D.filter(d=>
+    (!q||d.n.toLowerCase().includes(q)||d.m.some(m=>m.toLowerCase().includes(q))||d.e.toLowerCase().includes(q))&&
+    (sL==='All'||d.l===sL)&&
+    (sM==='All'||d.m.includes(sM))
+  );
+}
+
+function renderLvl(){
+  document.getElementById('lvlRow').innerHTML=LEVELS.map(l=>{
+    const a=sL===l,cls=a?LM[l]:'';
+    return`<button class="pill${a?' '+cls:''}" onclick="setL('${l}')" aria-pressed="${a}">${l}<span class="cntbg">${lCount(l)}</span></button>`;
+  }).join('');
+}
+function renderMus(){
+  document.getElementById('musRow').innerHTML=allMus().map(m=>{
+    const a=sM===m;
+    return`<button class="pill${a?' a-mus':''}" style="font-size:11px;padding:4px 10px;" onclick="setM('${m}')" aria-pressed="${a}">${m}</button>`;
+  }).join('');
+}
+function renderCards(){
+  const f=filtered();
+  document.getElementById('cnt').textContent=`Showing ${f.length} of ${D.length} exercises`;
+  const grid=document.getElementById('grid');
+  const empty=document.getElementById('empty');
+  if(!f.length){grid.style.display='none';empty.style.display='block';return;}
+  grid.style.display='grid';empty.style.display='none';
+  const ico=e=>EQUIP_ICO[e]||'ti-dots';
+  grid.innerHTML=f.map(d=>`
+    <div class="card">
+      <div class="card-row">
+        <span class="card-name">${d.n}</span>
+        <span class="badge ${BM[d.l]}">${d.l}</span>
+      </div>
+      <div class="chips">${d.m.map(m=>`<span class="chip">${m}</span>`).join('')}</div>
+      <div class="equip"><i class="ti ${ico(d.e)}" style="font-size:13px;" aria-hidden="true"></i>${d.e}</div>
+    </div>`).join('');
+}
+function setL(l){sL=l;renderLvl();renderCards();}
+function setM(m){sM=m;renderMus();renderCards();}
+function resetAll(){sL='All';sM='All';sQ='';document.getElementById('q').value='';renderLvl();renderMus();renderCards();}
+document.getElementById('q').addEventListener('input',e=>{sQ=e.target.value;renderCards();});
+renderLvl();renderMus();renderCards();
+</script>

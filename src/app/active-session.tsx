@@ -155,6 +155,20 @@ export default function ActiveSession() {
                   <View style={{ flex: 1 }}>
                     <Text style={styles.exerciseName}>{ex.name}</Text>
                     <Text style={styles.exerciseCategory}>{ex.category}</Text>
+                    {(ex.level || ex.equipment) && (
+                      <View style={styles.badgeContainer}>
+                        {ex.level && (
+                          <View style={styles.badge}>
+                            <Text style={styles.badgeText}>{ex.level}</Text>
+                          </View>
+                        )}
+                        {ex.equipment && (
+                          <View style={styles.badge}>
+                            <Text style={styles.badgeText}>{ex.equipment}</Text>
+                          </View>
+                        )}
+                      </View>
+                    )}
                   </View>
                 </View>
                 
@@ -343,9 +357,23 @@ export default function ActiveSession() {
                   <View style={styles.iconBg}>
                     <MaterialIcons name={item.icon_name} size={20} color={Colors.primary} />
                   </View>
-                  <View>
+                  <View style={{ flex: 1 }}>
                     <Text style={styles.modalExName}>{item.name}</Text>
                     <Text style={styles.modalExCat}>{item.category}</Text>
+                    {(item.level || item.equipment) && (
+                      <View style={styles.badgeContainer}>
+                        {item.level && (
+                          <View style={styles.badge}>
+                            <Text style={styles.badgeText}>{item.level}</Text>
+                          </View>
+                        )}
+                        {item.equipment && (
+                          <View style={styles.badge}>
+                            <Text style={styles.badgeText}>{item.equipment}</Text>
+                          </View>
+                        )}
+                      </View>
+                    )}
                   </View>
                 </TouchableOpacity>
               )}
@@ -494,6 +522,26 @@ const styles = StyleSheet.create({
     ...Typography.labelSm,
     color: Colors.textSecondary,
     fontSize: 10,
+  },
+  badgeContainer: {
+    flexDirection: 'row',
+    gap: 4,
+    marginTop: 4,
+    flexWrap: 'wrap',
+  },
+  badge: {
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  badgeText: {
+    color: Colors.textSecondary,
+    fontSize: 9,
+    fontWeight: '500',
+    textTransform: 'uppercase',
   },
   exerciseActions: {
     flexDirection: 'row',
