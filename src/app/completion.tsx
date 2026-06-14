@@ -1,10 +1,14 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   StyleSheet, 
   Text, 
   View, 
   ScrollView,
-  Platform
+  Platform,
+  Modal,
+  TextInput,
+  TouchableOpacity,
+  Alert
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -19,6 +23,10 @@ export default function WorkoutCompletion() {
   const router = useRouter();
   const metrics = useStore(state => state.recentCompletedMetrics);
   const user = useStore(state => state.user);
+  const saveSessionAsTemplate = useStore(state => state.saveSessionAsTemplate);
+
+  const [showSaveModal, setShowSaveModal] = useState(false);
+  const [templateName, setTemplateName] = useState('');
 
   useEffect(() => {
     if (!metrics) {
@@ -40,6 +48,13 @@ export default function WorkoutCompletion() {
     // Clear completed metrics and return home
     useStore.setState({ recentCompletedMetrics: null });
     router.replace('/(tabs)/home');
+  };
+
+  const handleSaveTemplate = () => {
+    if (!metrics) return;
+    saveSessionAsTemplate(metrics.sessionId, templateName || 'Saved Session');
+    setShowSaveModal(false);
+    Alert.alert('Saved!', 'Your workout has been saved to your templates.');
   };
 
   if (!metrics) return null;
@@ -115,7 +130,7 @@ export default function WorkoutCompletion() {
             <View style={styles.intensityRow}>
               <Text style={styles.intensityLabel}>Intensity</Text>
               <View style={styles.ratingBars}>
-                {[1, 2, 3, 4, 5].map((lvl) => {
+                {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((lvl) => {
                   const isFilled = metrics.intensityRating >= lvl;
                   return (
                     <View 
@@ -140,12 +155,45 @@ export default function WorkoutCompletion() {
           </View>
           
           <Button
+            title="Save as Template"
+            onPress={() => setShowSaveModal(true)}
+            style={[styles.doneBtn, { backgroundColor: '#1a1a1a', borderWidth: 1, borderColor: '#333' }]}
+          />
+          
+          <Button
             title="Done"
             onPress={handleDone}
             hapticFeedback="success"
             style={styles.doneBtn}
           />
         </View>
+
+        {/* Custom Save Modal */}
+        <Modal visible={showSaveModal} transparent animationType="fade">
+          <View style={styles.modalOverlay}>
+            <GlassCard style={styles.modalCard} glow>
+              <Text style={styles.modalTitle}>Save Template</Text>
+              <Text style={styles.modalText}>Name this workout to use it again later.</Text>
+              
+              <TextInput
+                style={styles.textInput}
+                value={templateName}
+                onChangeText={setTemplateName}
+                placeholder="e.g. Awesome Arm Day"
+                placeholderTextColor="#666"
+              />
+
+              <View style={styles.modalBtnRow}>
+                <TouchableOpacity style={styles.modalBtnSecondary} onPress={() => setShowSaveModal(false)}>
+                  <Text style={styles.modalBtnSecondaryText}>Cancel</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.modalBtnPrimary} onPress={handleSaveTemplate}>
+                  <Text style={styles.modalBtnPrimaryText}>Save</Text>
+                </TouchableOpacity>
+              </View>
+            </GlassCard>
+          </View>
+        </Modal>
       </ScrollView>
     </SafeAreaView>
   );
@@ -354,4 +402,72 @@ const styles = StyleSheet.create({
   doneBtn: {
     width: '100%',
   },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.7)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    width: '100%',
+    padding: 24,
+    alignItems: 'center',
+  },
+  modalTitle: {
+    color: '#fff',
+    fontSize: 22,
+    fontFamily: 'Inter-Bold',
+    marginBottom: 8,
+    textAlign: 'center',
+  },
+  modalText: {
+    color: '#a0a0a0',
+    fontSize: 15,
+    fontFamily: 'Inter-Medium',
+    textAlign: 'center',
+    marginBottom: 24,
+    lineHeight: 22,
+  },
+  modalBtnRow: {
+    flexDirection: 'row',
+    gap: 12,
+    width: '100%',
+  },
+  modalBtnSecondary: {
+    flex: 1,
+    padding: 14,
+    backgroundColor: '#2a2a2a',
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  modalBtnSecondaryText: {
+    color: '#fff',
+    fontFamily: 'Inter-SemiBold',
+    fontSize: 15,
+  },
+  modalBtnPrimary: {
+    flex: 1,
+    padding: 14,
+    backgroundColor: '#eaff00',
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  modalBtnPrimaryText: {
+    color: '#000',
+    fontFamily: 'Inter-Bold',
+    fontSize: 15,
+  },
+  textInput: {
+    width: '100%',
+    backgroundColor: '#1a1a1a',
+    color: '#fff',
+    borderRadius: 12,
+    padding: 16,
+    fontSize: 16,
+    fontFamily: 'Inter-Medium',
+    marginBottom: 24,
+    borderWidth: 1,
+    borderColor: '#333',
+  }
 });

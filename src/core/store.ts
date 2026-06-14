@@ -48,6 +48,7 @@ export interface ActiveSessionState {
 }
 
 export interface CompletedSessionMetrics {
+  sessionId: number;
   durationSeconds: number;
   totalVolume: number;
   newPrCount: number;
@@ -73,16 +74,20 @@ interface FitConnectStore {
   
   // Workout Actions
   startWorkout: (name: string, templateId?: number | null) => void;
+  startGeneratedWorkout: (workout: any) => void;
   addExerciseToSession: (exerciseId: number) => void;
   removeExerciseFromSession: (index: number) => void;
   addSetToExercise: (exerciseIndex: number) => void;
   removeSetFromExercise: (exerciseIndex: number, setIndex: number) => void;
   updateSet: (exerciseIndex: number, setIndex: number, fields: Partial<ExerciseSetState>) => void;
   cancelWorkout: () => void;
-  finishWorkout: (intensityRating: number) => void;
+  finishWorkout: (intensityRating: number, notes: string) => void;
+  saveGeneratedTemplate: (workout: any, name: string) => void;
+  saveSessionAsTemplate: (sessionId: number, name: string) => void;
   
   // Heatmap & History
   getHeatmapData: () => number[];
+  getWorkoutQualityDashboardData: () => any;
   getHistory: () => any[];
   getWorkoutDetails: (sessionId: number) => any;
   getExercises: () => any[];
@@ -247,6 +252,50 @@ export const useStore = create<FitConnectStore>((set, get) => ({
     });
   },
 
+  startGeneratedWorkout: (workout: any) => {
+    const currentInterval = get().timerIntervalId;
+    if (currentInterval) clearInterval(currentInterval);
+
+    let exercises: WorkoutExerciseState[] = [];
+    workout.exercises.forEach((ex: any) => {
+      const sets: ExerciseSetState[] = [];
+      for (let i = 0; i < ex.sets; i++) {
+        sets.push({
+          setIndex: i,
+          weight: 0,
+          reps: parseInt(ex.reps.split('-')[0]) || 10,
+          isCompleted: false,
+          isWarmup: false,
+          isFailure: false
+        });
+      }
+      exercises.push({
+        exerciseId: ex.exerciseId,
+        name: ex.name,
+        category: ex.category || '',
+        iconName: ex.iconName || 'fitness-center',
+        level: ex.level || 'Intermediate',
+        equipment: ex.equipment || 'Full Gym',
+        sets
+      });
+    });
+
+    const intervalId = setInterval(() => {
+      set(state => ({ elapsedSeconds: state.elapsedSeconds + 1 }));
+    }, 1000);
+
+    set({
+      activeSession: {
+        name: workout.name,
+        templateId: null, // It's not a template yet
+        exercises,
+        startTime: Date.now(),
+      },
+      elapsedSeconds: 0,
+      timerIntervalId: intervalId,
+    });
+  },
+
   addExerciseToSession: (exerciseId: number) => {
     const active = get().activeSession;
     if (!active) return;
@@ -361,7 +410,7 @@ export const useStore = create<FitConnectStore>((set, get) => ({
     set({ activeSession: null, elapsedSeconds: 0, timerIntervalId: null });
   },
 
-  finishWorkout: (intensityRating: number) => {
+  finishWorkout: (intensityRating: number, notes: string) => {
     const active = get().activeSession;
     const user = get().user;
     if (!active || !user) return;
@@ -387,9 +436,9 @@ export const useStore = create<FitConnectStore>((set, get) => ({
     // 1. Save WorkoutSession to SQLite
     const completedAt = new Date().toISOString();
     const sessionRes = db.runSync(
-      `INSERT INTO WorkoutSession (user_id, template_id, name, duration_seconds, volume, intensity_rating, completed_at) 
-       VALUES (?, ?, ?, ?, ?, ?, ?);`,
-      [user.id, active.templateId, active.name, duration, totalVolume, intensityRating, completedAt]
+      `INSERT INTO WorkoutSession (user_id, template_id, name, duration_seconds, volume, intensity_rating, notes, completed_at) 
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?);`,
+      [user.id, active.templateId, active.name, duration, totalVolume, intensityRating, notes, completedAt]
     );
     const sessionId = sessionRes.lastInsertRowId;
     
@@ -456,6 +505,7 @@ export const useStore = create<FitConnectStore>((set, get) => ({
     // Set completed metrics (total volume here is in kg, completion.tsx will convert it for display)
     set({
       recentCompletedMetrics: {
+        sessionId,
         durationSeconds: duration,
         totalVolume,
         newPrCount: prCount,
@@ -493,6 +543,135 @@ export const useStore = create<FitConnectStore>((set, get) => ({
     }
     
     return result;
+  },
+
+  getWorkoutQualityDashboardData: () => {
+    const db = getDatabase();
+    const user = get().user;
+    if (!user) return null;
+
+    // Current Month calculations
+    const now = new Date();
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0); // last day of month
+
+    const startStr = startOfMonth.toISOString().split('T')[0];
+    // Adding time to endStr to include the full last day
+    const endStr = endOfMonth.toISOString().split('T')[0] + ' 23:59:59';
+
+    // 1. Get all workouts for the current month
+    const monthSessions = db.getAllSync<any>(`
+      SELECT 
+        s.id,
+        date(s.completed_at) as c_date,
+        s.name,
+        s.duration_seconds,
+        s.intensity_rating,
+        s.notes,
+        GROUP_CONCAT(DISTINCT e.primary_muscle) as muscle_groups
+      FROM WorkoutSession s
+      LEFT JOIN WorkoutExercise we ON s.id = we.workout_session_id
+      LEFT JOIN Exercise e ON we.exercise_id = e.id
+      WHERE s.user_id = ? AND s.completed_at >= ? AND s.completed_at <= ?
+      GROUP BY s.id
+      ORDER BY s.completed_at ASC;
+    `, [user.id, startStr, endStr]);
+
+    // 2. Aggregate data per day (if multiple workouts, take the one with highest rating)
+    const daysInMonth = endOfMonth.getDate();
+    const heatmapDays = [];
+    let monthTotalRating = 0;
+    let monthRatedCount = 0;
+    let monthHighestRating = 0;
+    
+    const sessionMap = new Map();
+    monthSessions.forEach(session => {
+      const existing = sessionMap.get(session.c_date);
+      if (!existing || session.intensity_rating > existing.intensity_rating) {
+        sessionMap.set(session.c_date, session);
+      }
+      if (session.intensity_rating > 0) {
+        monthTotalRating += session.intensity_rating;
+        monthRatedCount++;
+        if (session.intensity_rating > monthHighestRating) {
+          monthHighestRating = session.intensity_rating;
+        }
+      }
+    });
+
+    let bestDayObj = null;
+
+    for (let i = 1; i <= daysInMonth; i++) {
+      const d = new Date(now.getFullYear(), now.getMonth(), i);
+      const dStr = d.toISOString().split('T')[0];
+      const session = sessionMap.get(dStr);
+      
+      const dayObj = {
+        date: dStr,
+        rating: session ? session.intensity_rating : 0,
+        workoutName: session ? session.name : '',
+        durationSeconds: session ? session.duration_seconds : 0,
+        muscleGroups: session && session.muscle_groups ? session.muscle_groups.split(',').filter((m: string) => m).join(', ') : '',
+        notes: session ? session.notes : ''
+      };
+      
+      heatmapDays.push(dayObj);
+
+      if (dayObj.rating > 0 && (!bestDayObj || dayObj.rating > bestDayObj.rating)) {
+        bestDayObj = dayObj;
+      }
+    }
+
+    // 3. Get Last 30 Days average (for the top widget)
+    const last30Start = new Date();
+    last30Start.setDate(last30Start.getDate() - 30);
+    const last30StartStr = last30Start.toISOString().split('T')[0];
+
+    const last30Sessions = db.getAllSync<any>(`
+      SELECT intensity_rating FROM WorkoutSession 
+      WHERE user_id = ? AND completed_at >= ? 
+      AND intensity_rating > 0
+    `, [user.id, last30StartStr]);
+    
+    let last30Avg = 0;
+    if (last30Sessions.length > 0) {
+      last30Avg = last30Sessions.reduce((sum, s) => sum + s.intensity_rating, 0) / last30Sessions.length;
+    }
+
+    // 4. Get Previous 30 Days average (for improvement %)
+    const prev30Start = new Date();
+    prev30Start.setDate(prev30Start.getDate() - 60);
+    const prev30StartStr = prev30Start.toISOString().split('T')[0];
+
+    const prev30Sessions = db.getAllSync<any>(`
+      SELECT intensity_rating FROM WorkoutSession 
+      WHERE user_id = ? AND completed_at >= ? AND completed_at < ?
+      AND intensity_rating > 0
+    `, [user.id, prev30StartStr, last30StartStr]);
+    
+    let prev30Avg = 0;
+    if (prev30Sessions.length > 0) {
+      prev30Avg = prev30Sessions.reduce((sum, s) => sum + s.intensity_rating, 0) / prev30Sessions.length;
+    }
+
+    let improvement = 0;
+    if (prev30Avg > 0) {
+      improvement = ((last30Avg - prev30Avg) / prev30Avg) * 100;
+    } else if (last30Avg > 0) {
+      improvement = 100;
+    }
+
+    const monthAvgRating = monthRatedCount > 0 ? (monthTotalRating / monthRatedCount) : 0;
+
+    return {
+      heatmapDays,
+      avgRating: last30Avg,
+      improvement,
+      bestDay: bestDayObj,
+      thisMonthWorkouts: monthSessions.length,
+      thisMonthAvgRating: monthAvgRating,
+      thisMonthHighestRating: monthHighestRating
+    };
   },
 
   getHistory: () => {
@@ -572,5 +751,42 @@ export const useStore = create<FitConnectStore>((set, get) => ({
       WHERE pr.user_id = ?
       ORDER BY pr.achieved_at DESC;
     `, [user.id]);
+  },
+
+  saveGeneratedTemplate: (workout: any, name: string) => {
+    const db = getDatabase();
+    const result = db.runSync(
+      "INSERT INTO WorkoutTemplate (name, description, category) VALUES (?, ?, 'Smart Generated');",
+      [name || workout.name, workout.description]
+    );
+    const templateId = result.lastInsertRowId;
+    
+    workout.exercises.forEach((ex: any, index: number) => {
+      db.runSync(
+        "INSERT INTO TemplateExercise (template_id, exercise_id, order_index) VALUES (?, ?, ?);",
+        [templateId, ex.exerciseId, index]
+      );
+    });
+  },
+
+  saveSessionAsTemplate: (sessionId: number, name: string) => {
+    const db = getDatabase();
+    const session = db.getFirstSync<any>('SELECT name FROM WorkoutSession WHERE id = ?;', [sessionId]);
+    if (!session) return;
+
+    const result = db.runSync(
+      "INSERT INTO WorkoutTemplate (name, description, category) VALUES (?, ?, 'Saved from Session');",
+      [name || session.name, 'A workout saved from your history.']
+    );
+    const templateId = result.lastInsertRowId;
+
+    const exercises = db.getAllSync<any>('SELECT exercise_id, order_index FROM WorkoutExercise WHERE workout_session_id = ? ORDER BY order_index ASC;', [sessionId]);
+    
+    exercises.forEach((ex: any) => {
+      db.runSync(
+        "INSERT INTO TemplateExercise (template_id, exercise_id, order_index) VALUES (?, ?, ?);",
+        [templateId, ex.exercise_id, ex.order_index]
+      );
+    });
   }
 }));

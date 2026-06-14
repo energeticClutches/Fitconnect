@@ -42,7 +42,8 @@ export default function ActiveSession() {
   
   // Finish Confirmation Modal state
   const [finishModalVisible, setFinishModalVisible] = useState(false);
-  const [intensity, setIntensity] = useState(3); // 1-5 scale
+  const [intensity, setIntensity] = useState(5); // 1-10 scale
+  const [notes, setNotes] = useState('');
 
   // Rest Timer state
   const [restTimeLeft, setRestTimeLeft] = useState(0);
@@ -102,7 +103,7 @@ export default function ActiveSession() {
   const handleFinish = () => {
     setIsResting(false);
     setActiveRestSet(null);
-    finishWorkout(intensity);
+    finishWorkout(intensity, notes);
     setFinishModalVisible(false);
     router.replace('/completion');
   };
@@ -277,22 +278,29 @@ export default function ActiveSession() {
                     </View>
                   </View>
 
-                  {/* Inline Rest Timer */}
+                  {/* Inline Rest Timer Bar */}
                   {isResting && activeRestSet?.exIdx === exIdx && activeRestSet?.setIdx === setIdx && (
-                    <View style={styles.inlineRestContainer}>
-                      <MaterialIcons name="timer" size={16} color={Colors.primary} />
-                      <Text style={styles.inlineRestText}>Resting: {formatTimer(restTimeLeft)}</Text>
-                      <TouchableOpacity 
-                        style={styles.inlineSkipBtn}
-                        onPress={() => {
-                          setIsResting(false);
-                          setRestTimeLeft(0);
-                          setActiveRestSet(null);
-                        }}
-                      >
-                        <Text style={styles.inlineSkipText}>Skip</Text>
-                      </TouchableOpacity>
-                    </View>
+                    <TouchableOpacity 
+                      style={styles.restBarContainer}
+                      activeOpacity={0.8}
+                      onPress={() => {
+                        setIsResting(false);
+                        setRestTimeLeft(0);
+                        setActiveRestSet(null);
+                      }}
+                    >
+                      {/* Background Progress */}
+                      <View 
+                        style={[
+                          styles.restBarProgress, 
+                          { width: `${(restTimeLeft / REST_DURATION) * 100}%` }
+                        ]} 
+                      />
+                      {/* Foreground Content */}
+                      <View style={styles.restBarContent}>
+                        <Text style={styles.restBarText}>{formatTimer(restTimeLeft)}</Text>
+                      </View>
+                    </TouchableOpacity>
                   )}
                 </View>
               ))}
@@ -396,7 +404,7 @@ export default function ActiveSession() {
               <Text style={styles.intensitySubtitle}>How demanding was this session?</Text>
               
               <View style={styles.ratingRow}>
-                {[1, 2, 3, 4, 5].map((lvl) => {
+                {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((lvl) => {
                   const isSelected = intensity >= lvl;
                   return (
                     <TouchableOpacity
@@ -413,9 +421,19 @@ export default function ActiveSession() {
               </View>
               
               <View style={styles.intensityLabelRow}>
-                <Text style={styles.intensityLabelText}>Easy</Text>
-                <Text style={styles.intensityLabelText}>Severe</Text>
+                <Text style={styles.intensityLabelText}>Poor (1)</Text>
+                <Text style={styles.intensityLabelText}>Elite (10)</Text>
               </View>
+
+              <TextInput
+                style={styles.notesInput}
+                placeholder="Workout Notes (if available)"
+                placeholderTextColor={Colors.textTertiary}
+                value={notes}
+                onChangeText={setNotes}
+                multiline
+                maxLength={200}
+              />
 
               <View style={styles.intensityActionRow}>
                 <Button
@@ -705,7 +723,7 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
   },
   overlayBg: {
-    flex: 1,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.8)',
     justifyContent: 'center',
     paddingHorizontal: Spacing.marginMobile,
@@ -760,40 +778,51 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     textTransform: 'uppercase',
   },
+  notesInput: {
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderRadius: 8,
+    padding: Spacing.sm,
+    color: Colors.text,
+    fontFamily: 'Inter-Regular',
+    fontSize: 14,
+    minHeight: 80,
+    textAlignVertical: 'top',
+    marginTop: Spacing.md,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+  },
   intensityActionRow: {
     flexDirection: 'row',
     gap: Spacing.sm,
     width: '100%',
     marginTop: Spacing.xs,
   },
-  inlineRestContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(202, 243, 0, 0.05)',
-    paddingVertical: Spacing.xs,
-    paddingHorizontal: Spacing.sm,
+  restBarContainer: {
+    height: 36,
+    backgroundColor: 'rgba(58, 161, 255, 0.15)', // Light blue background
     borderRadius: Rounded.sm,
-    marginTop: 4,
-    marginBottom: 4,
+    marginVertical: Spacing.xs,
+    overflow: 'hidden',
+    position: 'relative',
+    justifyContent: 'center',
+    borderColor: 'rgba(58, 161, 255, 0.4)',
     borderWidth: 1,
-    borderColor: 'rgba(202, 243, 0, 0.1)',
   },
-  inlineRestText: {
+  restBarProgress: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(58, 161, 255, 0.8)', // Solid blue
+  },
+  restBarContent: {
+    ...StyleSheet.absoluteFill,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  restBarText: {
     ...Typography.labelMd,
-    color: Colors.primary,
-    fontWeight: '600',
-    flex: 1,
-    marginLeft: Spacing.xs,
-  },
-  inlineSkipBtn: {
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 4,
-    borderRadius: Rounded.sm,
-  },
-  inlineSkipText: {
-    ...Typography.labelSm,
     color: '#ffffff',
-    fontWeight: '600',
+    fontWeight: 'bold',
   },
 });

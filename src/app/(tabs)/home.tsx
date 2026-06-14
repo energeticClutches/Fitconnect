@@ -16,17 +16,17 @@ import { Colors, Rounded, Typography, Spacing } from '../../constants/theme';
 import { GlassCard } from '../../shared/GlassCard';
 import { toDisplayWeight } from '../../utils/unitConversion';
 import { StatsCollectionModal } from '../../components/StatsCollectionModal';
+import { WorkoutQualityDashboard } from '../../components/ui/WorkoutQualityDashboard';
 
 export default function HomeDashboard() {
   const router = useRouter();
   const user = useStore(state => state.user);
   const startWorkout = useStore(state => state.startWorkout);
   const needsStatsUpdate = useStore(state => state.needsStatsUpdate);
-  const getHeatmapData = useStore(state => state.getHeatmapData);
   const getHistory = useStore(state => state.getHistory);
   const getPersonalRecords = useStore(state => state.getPersonalRecords);
   
-  const [heatmap, setHeatmap] = useState<number[]>([]);
+
   const [historyCount, setHistoryCount] = useState(0);
   const [weeklyVolume, setWeeklyVolume] = useState('12k');
   const [weeklyHours, setWeeklyHours] = useState('0.0');
@@ -38,8 +38,7 @@ export default function HomeDashboard() {
       return;
     }
     // Load local SQLite aggregates
-    const heatmapData = getHeatmapData();
-    setHeatmap(heatmapData);
+
     
     const history = getHistory();
     setHistoryCount(history.length);
@@ -79,15 +78,7 @@ export default function HomeDashboard() {
     router.push('/active-session');
   };
 
-  const getHeatmapCellColor = (level: number) => {
-    switch (level) {
-      case 1: return 'rgba(202, 243, 0, 0.2)';
-      case 2: return 'rgba(202, 243, 0, 0.5)';
-      case 3: return 'rgba(202, 243, 0, 0.8)';
-      case 4: return Colors.primary;
-      default: return '#353534'; // surface-container-highest
-    }
-  };
+
 
   const getGreeting = () => {
     const hour = new Date().getHours();
@@ -114,32 +105,27 @@ export default function HomeDashboard() {
 
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         
-        {/* Heatmap Consistency Card */}
-        <GlassCard style={styles.sectionCard}>
-          <View style={styles.cardHeader}>
-            <Text style={styles.cardTitle}>Consistency</Text>
-            <Text style={styles.cardSubtitle}>Last 30 Days</Text>
-          </View>
-          
-          <View style={styles.heatmapGrid}>
-            {heatmap.length > 0 ? (
-              heatmap.map((level, idx) => (
-                <View 
-                  key={idx} 
-                  style={[
-                    styles.heatmapCell, 
-                    { backgroundColor: getHeatmapCellColor(level) },
-                    level === 4 && styles.heatmapGlow
-                  ]} 
-                />
-              ))
-            ) : (
-              Array(30).fill(0).map((_, idx) => (
-                <View key={idx} style={[styles.heatmapCell, { backgroundColor: '#353534' }]} />
-              ))
-            )}
-          </View>
-        </GlassCard>
+        <WorkoutQualityDashboard />
+
+        {/* Smart Workout Builder Entry */}
+        <TouchableOpacity 
+          onPress={() => router.push('/workout-builder')} 
+          style={styles.prClickWrapper}
+          activeOpacity={0.95}
+        >
+          <GlassCard style={[styles.sectionCard, { backgroundColor: '#1a1a1a', borderColor: '#eaff00' }]}>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: '#eaff00', alignItems: 'center', justifyContent: 'center', marginRight: 16 }}>
+                <MaterialIcons name="auto-awesome" size={32} color="#000" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: '#fff', fontSize: 18, fontFamily: 'Inter-Bold', marginBottom: 4 }}>Smart Workout Builder</Text>
+                <Text style={{ color: '#a0a0a0', fontSize: 14, fontFamily: 'Inter-Medium' }}>Create a workout in seconds</Text>
+              </View>
+              <MaterialIcons name="chevron-right" size={24} color="#eaff00" />
+            </View>
+          </GlassCard>
+        </TouchableOpacity>
 
         {/* PR Widget */}
         {topPr && (
@@ -166,15 +152,19 @@ export default function HomeDashboard() {
         <View style={styles.bentoGrid}>
           {/* Bento Item 1 */}
           <GlassCard style={styles.bentoItem}>
-            <MaterialIcons name="timer" size={20} color={Colors.textSecondary} style={styles.bentoIcon} />
-            <Text style={styles.bentoValue}>{weeklyHours}</Text>
+            <View style={styles.bentoInnerRow}>
+              <MaterialIcons name="timer" size={18} color={Colors.textSecondary} style={styles.bentoIcon} />
+              <Text style={styles.bentoValue}>{weeklyHours}</Text>
+            </View>
             <Text style={styles.bentoLabel}>Hours</Text>
           </GlassCard>
           
           {/* Bento Item 2 */}
           <GlassCard style={styles.bentoItem}>
-            <MaterialIcons name="fitness-center" size={20} color={Colors.textSecondary} style={styles.bentoIcon} />
-            <Text style={styles.bentoValue}>{weeklyVolume}</Text>
+            <View style={styles.bentoInnerRow}>
+              <MaterialIcons name="fitness-center" size={18} color={Colors.textSecondary} style={styles.bentoIcon} />
+              <Text style={styles.bentoValue}>{weeklyVolume}</Text>
+            </View>
             <Text style={styles.bentoLabel}>Vol ({user?.weightUnit})</Text>
           </GlassCard>
           
@@ -290,26 +280,6 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     textTransform: 'uppercase',
   },
-  heatmapGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 4,
-  },
-  heatmapCell: {
-    width: 12,
-    height: 12,
-    borderRadius: 2,
-  },
-  heatmapGlow: {
-    ...Platform.select({
-      ios: {
-        shadowColor: Colors.primary,
-        shadowOffset: { width: 0, height: 0 },
-        shadowOpacity: 0.8,
-        shadowRadius: 4,
-      },
-    }),
-  },
   prClickWrapper: {
     width: '100%',
   },
@@ -370,10 +340,17 @@ const styles = StyleSheet.create({
   bentoItem: {
     flex: 1,
     minWidth: '45%',
+    height: 85, // Fixed half-height
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: Spacing.md,
-    gap: Spacing.xs,
+    padding: 0,
+    gap: 4,
+  },
+  bentoInnerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
   },
   bentoDouble: {
     minWidth: '100%',
@@ -382,10 +359,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
   },
   bentoIcon: {
-    marginBottom: -4,
+    marginBottom: 0,
   },
   bentoValue: {
     ...Typography.headlineMd,
+    fontSize: 20,
+    lineHeight: 24,
     color: '#ffffff',
     fontWeight: '700',
   },
@@ -393,6 +372,7 @@ const styles = StyleSheet.create({
     ...Typography.labelSm,
     color: Colors.textSecondary,
     textTransform: 'uppercase',
+    textAlign: 'center',
   },
   bentoRow: {
     flexDirection: 'row',

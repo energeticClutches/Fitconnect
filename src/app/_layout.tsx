@@ -38,6 +38,10 @@ export default function RootLayout() {
         
         {/* Completion celebration screen */}
         <Stack.Screen name="completion" options={{ gestureEnabled: false }} />
+
+        {/* Smart Workout Builder screens */}
+        <Stack.Screen name="workout-builder" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="generated-workout" options={{ presentation: 'modal' }} />
       </Stack>
       </View>
     </SafeAreaProvider>

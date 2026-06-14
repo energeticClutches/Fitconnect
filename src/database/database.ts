@@ -79,6 +79,7 @@ export function initDatabase() {
       duration_seconds INTEGER DEFAULT 0,
       volume REAL DEFAULT 0.0,
       intensity_rating INTEGER DEFAULT 0,
+      notes TEXT DEFAULT '',
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       completed_at DATETIME,
       FOREIGN KEY (user_id) REFERENCES User(id) ON DELETE CASCADE,
@@ -121,6 +122,10 @@ export function initDatabase() {
   // 2. Create Critical Performance Indexes from Design Document Section 14
   try { db.execSync('ALTER TABLE Exercise ADD COLUMN level TEXT;'); } catch (e) {}
   try { db.execSync('ALTER TABLE Exercise ADD COLUMN equipment TEXT;'); } catch (e) {}
+  try { db.execSync('ALTER TABLE Exercise ADD COLUMN primary_muscle TEXT DEFAULT "";'); } catch (e) {}
+  try { db.execSync('ALTER TABLE Exercise ADD COLUMN secondary_muscle TEXT DEFAULT "";'); } catch (e) {}
+  try { db.execSync('ALTER TABLE Exercise ADD COLUMN compound_isolation TEXT DEFAULT "Isolation";'); } catch (e) {}
+  try { db.execSync('ALTER TABLE WorkoutSession ADD COLUMN notes TEXT DEFAULT "";'); } catch (e) {}
 
   db.execSync(`
     CREATE INDEX IF NOT EXISTS idx_exercise_name ON Exercise(name);

@@ -20,6 +20,7 @@ export const Colors = {
   // Text Colors
   text: '#e5e2e1',
   textSecondary: '#c5c9ac', // on-surface-variant
+  textTertiary: '#8f9378',
   textFixedDark: '#1b1b1b',
   
   // System / Accents
@@ -55,6 +56,21 @@ export const Typography = {
     lineHeight: 32,
     letterSpacing: -0.24, // -0.01em
   },
+  headlineSm: {
+    fontSize: 20,
+    fontWeight: '500' as const,
+    lineHeight: 28,
+  },
+  titleLg: {
+    fontSize: 22,
+    fontWeight: '600' as const,
+    lineHeight: 28,
+  },
+  titleMd: {
+    fontSize: 16,
+    fontWeight: '600' as const,
+    lineHeight: 24,
+  },
   bodyLg: {
     fontSize: 18,
     fontWeight: '400' as const,
@@ -66,6 +82,17 @@ export const Typography = {
     fontWeight: '400' as const,
     lineHeight: 24,
     letterSpacing: 0,
+  },
+
+  bodySm: {
+    fontSize: 12,
+    fontWeight: '400' as const,
+    lineHeight: 16,
+  },
+  labelLg: {
+    fontSize: 14,
+    fontWeight: '500' as const,
+    lineHeight: 20,
   },
   labelMd: {
     fontSize: 14,
@@ -79,6 +106,12 @@ export const Typography = {
     lineHeight: 16,
     letterSpacing: 0.6, // 0.05em
   },
+  sizes: {
+    sm: 12,
+    md: 16,
+    lg: 20,
+    xl: 24,
+  }
 } as const;
 
 export const Rounded = {
