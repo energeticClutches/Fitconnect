@@ -1,16 +1,17 @@
 {
   "expo": {
-    "name": "app_tmp",
-    "slug": "app_tmp",
+    "name": "FitConnect",
+    "slug": "fitconnect",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "apptmp",
+    "scheme": "fitconnect",
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/expo.icon"
     },
     "android": {
+      "package": "com.energeticclutches.fitconnect",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -34,11 +35,19 @@
             "imageWidth": 76
           }
         }
-      ]
+      ],
+      "expo-image",
+      "expo-sqlite"
     ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "77375032-9aef-49d0-9996-f71861d072d6"
+      }
     }
   }
 }
