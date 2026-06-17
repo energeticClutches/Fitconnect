@@ -14,12 +14,21 @@ export function getDatabase(): SQLite.SQLiteDatabase {
 export function initDatabase() {
   const db = getDatabase();
   // Patch existing broken icon names from earlier versions
-  db.execSync(`
-    UPDATE Exercise SET icon_name = 'fitness-center' WHERE icon_name = 'fitness_center';
-    UPDATE Exercise SET icon_name = 'sports-gymnastics' WHERE icon_name = 'sports_gymnastics';
-    UPDATE Exercise SET icon_name = 'emoji-events' WHERE icon_name = 'emoji_events';
-    UPDATE Exercise SET icon_name = 'line-weight' WHERE icon_name = 'line_weight';
-  `);
+  try {
+    db.execSync(`
+      UPDATE Exercise SET icon_name = 'fitness-center' WHERE icon_name = 'fitness_center';
+      UPDATE Exercise SET icon_name = 'sports-gymnastics' WHERE icon_name = 'sports_gymnastics';
+      UPDATE Exercise SET icon_name = 'emoji-events' WHERE icon_name = 'emoji_events';
+      UPDATE Exercise SET icon_name = 'line-weight' WHERE icon_name = 'line_weight';
+    `);
+  } catch (e) {
+    // Ignore error on fresh install when table doesn't exist yet
+  }
+
+  // Patch: Add scheduled_workout_days to User
+  try {
+    db.execSync(`ALTER TABLE User ADD COLUMN scheduled_workout_days TEXT DEFAULT '1,3,5';`);
+  } catch (e) {}
 
   // 1. Create Core Tables
   db.execSync(`
@@ -30,6 +39,7 @@ export function initDatabase() {
       weight_unit TEXT DEFAULT 'kgs',
       biometric_enabled INTEGER DEFAULT 0,
       pin_code TEXT,
+      scheduled_workout_days TEXT DEFAULT '1,3,5',
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 

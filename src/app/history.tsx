@@ -65,7 +65,7 @@ export default function HistoryScreen() {
           <MaterialIcons name="arrow-back" size={24} color={Colors.primary} />
         </TouchableOpacity>
         <Text style={styles.title}>Workout History</Text>
-        <View style={{ width: 40 }} /> {/* spacer */}
+        <View style={{ width: 40 }} />
       </View>
 
       <FlatList

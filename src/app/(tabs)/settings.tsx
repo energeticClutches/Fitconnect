@@ -22,12 +22,26 @@ export default function SettingsScreen() {
   const router = useRouter();
   const user = useStore(state => state.user);
   const updateUserSettings = useStore(state => state.updateUserSettings);
+  const updateUserSchedule = useStore(state => state.updateUserSchedule);
   const logoutUser = useStore(state => state.logoutUser);
 
   const [weightUnit, setWeightUnit] = useState(user?.weightUnit || 'kgs');
   const [biometric, setBiometric] = useState(user?.biometricEnabled || false);
   const [restTimer, setRestTimer] = useState(60); // 60s default
   const [streakAlerts, setStreakAlerts] = useState(true);
+  
+  const [scheduledDays, setScheduledDays] = useState<number[]>(user?.scheduledWorkoutDays || [1,3,5]);
+
+  const toggleWorkoutDay = (dayIndex: number) => {
+    let newDays = [...scheduledDays];
+    if (newDays.includes(dayIndex)) {
+      newDays = newDays.filter(d => d !== dayIndex);
+    } else {
+      newDays.push(dayIndex);
+    }
+    setScheduledDays(newDays);
+    updateUserSchedule(newDays);
+  };
 
   const toggleWeightUnit = () => {
     const nextUnit = weightUnit === 'kgs' ? 'lbs' : 'kgs';
@@ -170,6 +184,47 @@ export default function SettingsScreen() {
               trackColor={{ false: '#353534', true: Colors.primary }}
               thumbColor="#ffffff"
             />
+          </View>
+        </GlassCard>
+
+        {/* Workout Schedule */}
+        <Text style={styles.groupHeader}>Workout Schedule</Text>
+        <GlassCard style={styles.groupCard}>
+          <Text style={{ fontFamily: 'Inter-Medium', color: '#ccc', fontSize: 13, marginBottom: 16 }}>
+            Select the days you plan to workout. Unselected days will be marked as Rest Days on the calendar.
+          </Text>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}>
+            {[
+              { label: 'M', value: 1 },
+              { label: 'T', value: 2 },
+              { label: 'W', value: 3 },
+              { label: 'T', value: 4 },
+              { label: 'F', value: 5 },
+              { label: 'S', value: 6 },
+              { label: 'S', value: 0 },
+            ].map(day => {
+              const isSelected = scheduledDays.includes(day.value);
+              return (
+                <TouchableOpacity
+                  key={day.value}
+                  onPress={() => toggleWorkoutDay(day.value)}
+                  style={{
+                    width: 36,
+                    height: 36,
+                    borderRadius: 18,
+                    backgroundColor: isSelected ? Colors.primary : '#222',
+                    borderWidth: 1,
+                    borderColor: isSelected ? Colors.primary : '#444',
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                  }}
+                >
+                  <Text style={{ color: isSelected ? '#fff' : '#888', fontFamily: 'Inter-Bold', fontSize: 14 }}>
+                    {day.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
           </View>
         </GlassCard>
 

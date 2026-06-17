@@ -9,6 +9,7 @@ export interface UserProfile {
   weightUnit: string;
   biometricEnabled: boolean;
   pinCode: string | null;
+  scheduledWorkoutDays: number[];
 }
 
 export interface UserStats {
@@ -71,6 +72,7 @@ interface FitConnectStore {
   saveUserStats: (age: number, weight: number, height: number, experience: string) => void;
   logoutUser: () => void;
   updateUserSettings: (weightUnit: string, biometricEnabled: boolean) => void;
+  updateUserSchedule: (days: number[]) => void;
   
   // Workout Actions
   startWorkout: (name: string, templateId?: number | null) => void;
@@ -87,7 +89,7 @@ interface FitConnectStore {
   
   // Heatmap & History
   getHeatmapData: () => number[];
-  getWorkoutQualityDashboardData: () => any;
+  getAdvancedCalendarData: (startStr: string, endStr: string) => any;
   getHistory: () => any[];
   getWorkoutDetails: (sessionId: number) => any;
   getExercises: () => any[];
@@ -120,6 +122,7 @@ export const useStore = create<FitConnectStore>((set, get) => ({
           weightUnit: u.weight_unit,
           biometricEnabled: u.biometric_enabled === 1,
           pinCode: u.pin_code,
+          scheduledWorkoutDays: u.scheduled_workout_days ? u.scheduled_workout_days.split(',').map(Number) : [1, 3, 5],
         }
       });
 
@@ -154,6 +157,7 @@ export const useStore = create<FitConnectStore>((set, get) => ({
       weightUnit: 'kgs',
       biometricEnabled: false,
       pinCode: null,
+      scheduledWorkoutDays: [1, 3, 5],
     };
     
     set({ user: newUser, latestStats: null, needsStatsUpdate: true });
@@ -203,6 +207,14 @@ export const useStore = create<FitConnectStore>((set, get) => ({
         biometricEnabled,
       }
     });
+  },
+
+  updateUserSchedule: (days: number[]) => {
+    const user = get().user;
+    if (!user) return;
+    const db = getDatabase();
+    db.runSync('UPDATE User SET scheduled_workout_days = ? WHERE id = ?;', [days.join(','), user.id]);
+    set({ user: { ...user, scheduledWorkoutDays: days } });
   },
 
   startWorkout: (name: string, templateId: number | null = null) => {
@@ -545,22 +557,39 @@ export const useStore = create<FitConnectStore>((set, get) => ({
     return result;
   },
 
-  getWorkoutQualityDashboardData: () => {
+  getAdvancedCalendarData: (startStr: string, endStr: string) => {
     const db = getDatabase();
     const user = get().user;
     if (!user) return null;
 
-    // Current Month calculations
-    const now = new Date();
-    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-    const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0); // last day of month
+    const startDate = new Date(startStr + 'T00:00:00');
+    const endDate = new Date(endStr + 'T23:59:59');
 
-    const startStr = startOfMonth.toISOString().split('T')[0];
-    // Adding time to endStr to include the full last day
-    const endStr = endOfMonth.toISOString().split('T')[0] + ' 23:59:59';
+    // 1. Calculate padded date range for the grid
+    const startDayOfWeek = startDate.getDay();
+    const padBefore = startDayOfWeek === 0 ? 6 : startDayOfWeek - 1;
+    
+    const endDayOfWeek = endDate.getDay();
+    const padAfter = endDayOfWeek === 0 ? 0 : 7 - endDayOfWeek;
 
-    // 1. Get all workouts for the current month
-    const monthSessions = db.getAllSync<any>(`
+    const gridStartDate = new Date(startDate);
+    gridStartDate.setDate(gridStartDate.getDate() - padBefore);
+
+    const gridEndDate = new Date(endDate);
+    gridEndDate.setDate(gridEndDate.getDate() + padAfter);
+
+    const toLocalStr = (d: Date) => {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    };
+
+    const gridStartStr = toLocalStr(gridStartDate);
+    const gridEndStr = toLocalStr(gridEndDate) + ' 23:59:59';
+
+    // 2. Fetch workouts
+    const sessions = db.getAllSync<any>(`
       SELECT 
         s.id,
         date(s.completed_at) as c_date,
@@ -575,102 +604,134 @@ export const useStore = create<FitConnectStore>((set, get) => ({
       WHERE s.user_id = ? AND s.completed_at >= ? AND s.completed_at <= ?
       GROUP BY s.id
       ORDER BY s.completed_at ASC;
-    `, [user.id, startStr, endStr]);
+    `, [user.id, gridStartStr, gridEndStr]);
 
-    // 2. Aggregate data per day (if multiple workouts, take the one with highest rating)
-    const daysInMonth = endOfMonth.getDate();
-    const heatmapDays = [];
-    let monthTotalRating = 0;
-    let monthRatedCount = 0;
-    let monthHighestRating = 0;
-    
     const sessionMap = new Map();
-    monthSessions.forEach(session => {
+    let rangeTotalRating = 0;
+    let rangeRatedCount = 0;
+    let rangeHighestRating = 0;
+    let bestDayObj = null;
+
+    sessions.forEach(session => {
       const existing = sessionMap.get(session.c_date);
       if (!existing || session.intensity_rating > existing.intensity_rating) {
         sessionMap.set(session.c_date, session);
       }
-      if (session.intensity_rating > 0) {
-        monthTotalRating += session.intensity_rating;
-        monthRatedCount++;
-        if (session.intensity_rating > monthHighestRating) {
-          monthHighestRating = session.intensity_rating;
-        }
-      }
     });
 
-    let bestDayObj = null;
+    const calendarGrid = [];
+    const scheduledDays = user.scheduledWorkoutDays || [1,3,5]; 
 
-    for (let i = 1; i <= daysInMonth; i++) {
-      const d = new Date(now.getFullYear(), now.getMonth(), i);
-      const dStr = d.toISOString().split('T')[0];
-      const session = sessionMap.get(dStr);
+    let currentDate = new Date(gridStartDate);
+    let iterStr = toLocalStr(currentDate);
+    const trueEndStr = toLocalStr(gridEndDate);
+
+    const todayStr = toLocalStr(new Date());
+
+    while (iterStr <= trueEndStr) {
+      const session = sessionMap.get(iterStr);
+      const dayOfWeek = currentDate.getDay(); 
+      const isScheduled = scheduledDays.includes(dayOfWeek);
+      const isMuted = iterStr < startStr || iterStr > endStr;
       
+      const rating = session ? session.intensity_rating : 0;
+      let status = 'rest';
+      if (rating > 0) {
+        status = isScheduled ? 'completed' : 'makeup';
+      } else if (isScheduled && iterStr < todayStr) {
+        status = 'missed';
+      }
+
       const dayObj = {
-        date: dStr,
-        rating: session ? session.intensity_rating : 0,
+        date: iterStr,
+        status, 
+        rating,
+        isMuted,
+        isToday: iterStr === todayStr,
         workoutName: session ? session.name : '',
         durationSeconds: session ? session.duration_seconds : 0,
         muscleGroups: session && session.muscle_groups ? session.muscle_groups.split(',').filter((m: string) => m).join(', ') : '',
         notes: session ? session.notes : ''
       };
-      
-      heatmapDays.push(dayObj);
 
-      if (dayObj.rating > 0 && (!bestDayObj || dayObj.rating > bestDayObj.rating)) {
-        bestDayObj = dayObj;
+      calendarGrid.push(dayObj);
+
+      if (!isMuted && rating > 0) {
+        rangeTotalRating += rating;
+        rangeRatedCount++;
+        if (rating > rangeHighestRating) {
+          rangeHighestRating = rating;
+          bestDayObj = dayObj;
+        }
       }
+
+      currentDate.setDate(currentDate.getDate() + 1);
+      iterStr = toLocalStr(currentDate);
     }
 
-    // 3. Get Last 30 Days average (for the top widget)
-    const last30Start = new Date();
-    last30Start.setDate(last30Start.getDate() - 30);
-    const last30StartStr = last30Start.toISOString().split('T')[0];
+    const avgRating = rangeRatedCount > 0 ? (rangeTotalRating / rangeRatedCount) : 0;
 
-    const last30Sessions = db.getAllSync<any>(`
-      SELECT intensity_rating FROM WorkoutSession 
-      WHERE user_id = ? AND completed_at >= ? 
-      AND intensity_rating > 0
-    `, [user.id, last30StartStr]);
+    // Previous Range Average for Improvement
+    const timeDiff = endDate.getTime() - startDate.getTime();
+    const prevEndDate = new Date(startDate.getTime() - 1);
+    const prevStartDate = new Date(prevEndDate.getTime() - timeDiff);
     
-    let last30Avg = 0;
-    if (last30Sessions.length > 0) {
-      last30Avg = last30Sessions.reduce((sum, s) => sum + s.intensity_rating, 0) / last30Sessions.length;
-    }
+    const prevStartStr = toLocalStr(prevStartDate) + ' 00:00:00';
+    const prevEndStr = toLocalStr(prevEndDate) + ' 23:59:59';
 
-    // 4. Get Previous 30 Days average (for improvement %)
-    const prev30Start = new Date();
-    prev30Start.setDate(prev30Start.getDate() - 60);
-    const prev30StartStr = prev30Start.toISOString().split('T')[0];
-
-    const prev30Sessions = db.getAllSync<any>(`
+    const prevSessions = db.getAllSync<any>(`
       SELECT intensity_rating FROM WorkoutSession 
-      WHERE user_id = ? AND completed_at >= ? AND completed_at < ?
+      WHERE user_id = ? AND completed_at >= ? AND completed_at <= ?
       AND intensity_rating > 0
-    `, [user.id, prev30StartStr, last30StartStr]);
-    
-    let prev30Avg = 0;
-    if (prev30Sessions.length > 0) {
-      prev30Avg = prev30Sessions.reduce((sum, s) => sum + s.intensity_rating, 0) / prev30Sessions.length;
+    `, [user.id, prevStartStr, prevEndStr]);
+
+    let prevAvgRating = 0;
+    if (prevSessions.length > 0) {
+      prevAvgRating = prevSessions.reduce((sum, s) => sum + s.intensity_rating, 0) / prevSessions.length;
     }
 
     let improvement = 0;
-    if (prev30Avg > 0) {
-      improvement = ((last30Avg - prev30Avg) / prev30Avg) * 100;
-    } else if (last30Avg > 0) {
+    if (prevAvgRating > 0 && avgRating > 0) {
+      improvement = ((avgRating - prevAvgRating) / prevAvgRating) * 100;
+    } else if (prevAvgRating === 0 && avgRating > 0) {
       improvement = 100;
     }
 
-    const monthAvgRating = monthRatedCount > 0 ? (monthTotalRating / monthRatedCount) : 0;
+    // "This Month" Stats
+    const now = new Date();
+    const firstDayOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    const firstDayStr = firstDayOfMonth.toISOString().split('T')[0] + ' 00:00:00';
+    const lastDayOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+    const lastDayStr = lastDayOfMonth.toISOString().split('T')[0] + ' 23:59:59';
+
+    const monthSessions = db.getAllSync<any>(`
+      SELECT intensity_rating FROM WorkoutSession 
+      WHERE user_id = ? AND completed_at >= ? AND completed_at <= ?
+      AND intensity_rating > 0
+    `, [user.id, firstDayStr, lastDayStr]);
+
+    const thisMonthWorkouts = monthSessions.length;
+    let thisMonthTotalRating = 0;
+    let thisMonthHighestRating = 0;
+
+    monthSessions.forEach(s => {
+      thisMonthTotalRating += s.intensity_rating;
+      if (s.intensity_rating > thisMonthHighestRating) {
+        thisMonthHighestRating = s.intensity_rating;
+      }
+    });
+
+    const thisMonthAvgRating = thisMonthWorkouts > 0 ? (thisMonthTotalRating / thisMonthWorkouts) : 0;
 
     return {
-      heatmapDays,
-      avgRating: last30Avg,
-      improvement,
+      calendarGrid,
       bestDay: bestDayObj,
-      thisMonthWorkouts: monthSessions.length,
-      thisMonthAvgRating: monthAvgRating,
-      thisMonthHighestRating: monthHighestRating
+      avgRating,
+      improvement,
+      rangeRatedCount,
+      thisMonthWorkouts,
+      thisMonthAvgRating,
+      thisMonthHighestRating
     };
   },
 

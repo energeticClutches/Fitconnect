@@ -1,13 +1,16 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Modal, ScrollView, Dimensions } from 'react-native';
+import React, { useEffect, useState, useRef } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, Modal, Dimensions, Animated, ScrollView } from 'react-native';
 import { Colors, Rounded, Typography, Spacing } from '../../constants/theme';
 import { useStore } from '../../core/store';
 import { MaterialIcons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
 import { Button } from '../../shared/Button';
+
+const monthNamesShort = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 // Helper to determine the color based on 1-10 rating
 const getRatingColor = (rating: number) => {
-  if (rating === 0) return '#2c2e33'; // Empty state dark gray
+  if (rating === 0) return '#2c2e33'; 
   if (rating <= 3) return '#e53935'; // Poor (Red)
   if (rating <= 6) return '#fb8c00'; // Fair (Orange)
   if (rating <= 8) return '#fdd835'; // Good (Yellow)
@@ -15,160 +18,270 @@ const getRatingColor = (rating: number) => {
   return '#388e3c'; // Elite (Dark Green)
 };
 
-const getRatingLabel = (rating: number) => {
-  if (rating === 0) return 'No Workout';
-  if (rating <= 3) return 'Poor';
-  if (rating <= 6) return 'Fair';
-  if (rating <= 8) return 'Good';
-  if (rating <= 9) return 'Great';
-  return 'Elite';
+const DayCell = ({ day, onPress }: { day: any, onPress: (day: any) => void }) => {
+  const scale = useRef(new Animated.Value(1)).current;
+
+  const handlePressIn = () => {
+    Animated.timing(scale, { toValue: 0.95, duration: 150, useNativeDriver: true }).start();
+  };
+
+  const handlePressOut = () => {
+    Animated.timing(scale, { toValue: 1.0, duration: 150, useNativeDriver: true }).start();
+  };
+
+  const handlePress = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    onPress(day);
+  };
+
+  const dayDate = new Date(day.date + 'T12:00:00');
+  const dayNum = dayDate.getDate();
+  const monthStr = monthNamesShort[dayDate.getMonth()];
+
+  let borderStyle = {};
+  let textStyle = {};
+  let subTextStyle = {};
+  let bgStyle = { backgroundColor: '#1e1f24' }; // Default dark
+
+  if (day.isMuted) {
+    textStyle = { color: '#444' };
+    subTextStyle = { color: '#333' };
+    bgStyle = { backgroundColor: '#18191c' };
+  } else {
+    if (day.status === 'completed' || day.status === 'makeup') {
+      const color = getRatingColor(day.rating);
+      borderStyle = { 
+        borderColor: color, 
+        borderWidth: 1,
+        shadowColor: color,
+        shadowOffset: { width: 0, height: 0 },
+        shadowOpacity: 0.5,
+        shadowRadius: 8,
+        elevation: 4
+      };
+      bgStyle = { backgroundColor: color + '15' }; // 15 hex = ~8% opacity
+      textStyle = { color: '#fff' };
+      subTextStyle = { color: color };
+    } else if (day.status === 'missed') {
+      borderStyle = { 
+        borderColor: '#fb8c00', 
+        borderWidth: 1,
+        shadowColor: '#fb8c00',
+        shadowOffset: { width: 0, height: 0 },
+        shadowOpacity: 0.4,
+        shadowRadius: 8,
+        elevation: 3
+      };
+      bgStyle = { backgroundColor: '#fb8c0010' };
+      textStyle = { color: '#fff' };
+      subTextStyle = { color: '#fb8c00' };
+    } else {
+      // Rest or default
+      borderStyle = { borderColor: '#333', borderWidth: 1 };
+      textStyle = { color: '#ccc' };
+      subTextStyle = { color: '#666' };
+    }
+
+    if (day.isToday) {
+      // Override for today
+      borderStyle = { 
+        borderColor: Colors.primary, 
+        borderWidth: 1.5,
+        shadowColor: Colors.primary,
+        shadowOffset: { width: 0, height: 0 },
+        shadowOpacity: 0.6,
+        shadowRadius: 10,
+        elevation: 5
+      };
+      textStyle = { color: Colors.primary, fontFamily: 'Inter-Bold' };
+      subTextStyle = { color: Colors.primary };
+    }
+  }
+
+  return (
+    <Animated.View style={{ transform: [{ scale }] }}>
+      <TouchableOpacity
+        activeOpacity={1}
+        onPressIn={handlePressIn}
+        onPressOut={handlePressOut}
+        onPress={handlePress}
+        style={[styles.daySquare, bgStyle, borderStyle]}
+      >
+        <View style={styles.daySquareInner}>
+          <View style={styles.dateBlock}>
+            <Text 
+              style={[styles.daySquareText, textStyle]} 
+              adjustsFontSizeToFit 
+              numberOfLines={1}
+            >
+              {dayNum}
+            </Text>
+          </View>
+          <View style={styles.monthBlock}>
+            <Text 
+              style={[styles.daySquareSub, subTextStyle]} 
+              adjustsFontSizeToFit 
+              numberOfLines={1}
+            >
+              {monthStr}
+            </Text>
+          </View>
+        </View>
+      </TouchableOpacity>
+    </Animated.View>
+  );
 };
 
-const { width } = Dimensions.get('window');
-// Calculate square width based on 7 columns (days of the week)
-const squareWidth = (width - 40 - 32 - (6 * 4)) / 7; // padding, margins, gaps
-
 export const WorkoutQualityDashboard = () => {
-  const getDashboardData = useStore(s => s.getWorkoutQualityDashboardData);
-  const [data, setData] = useState<any>(null);
+  const getAdvancedCalendarData = useStore(s => s.getAdvancedCalendarData);
   
-  const [selectedDay, setSelectedDay] = useState<any>(null);
+  // State for Date Range
+  const [rangeType, setRangeType] = useState('Last 30 Days');
+  const [daysCount, setDaysCount] = useState(30);
+  
+  const [endDate, setEndDate] = useState(new Date());
+  
+  const [data, setData] = useState<any>(null);
   const [modalVisible, setModalVisible] = useState(false);
+  const [rangeSelectorVisible, setRangeSelectorVisible] = useState(false);
+  const [selectedDayInfo, setSelectedDayInfo] = useState<any>(null);
 
   useEffect(() => {
-    setData(getDashboardData());
-  }, [getDashboardData]);
+    // Calculate start date based on end date and daysCount
+    const start = new Date(endDate);
+    start.setDate(start.getDate() - (daysCount - 1));
+    
+    const startStr = start.toISOString().split('T')[0];
+    const endStr = endDate.toISOString().split('T')[0];
+    
+    setData(getAdvancedCalendarData(startStr, endStr));
+  }, [endDate, daysCount, getAdvancedCalendarData]);
 
   if (!data) return null;
 
-  const { heatmapDays, avgRating, improvement, bestDay, thisMonthWorkouts, thisMonthAvgRating, thisMonthHighestRating } = data;
+  const { calendarGrid } = data;
+
+  const shiftRange = (direction: number) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    const newEnd = new Date(endDate);
+    newEnd.setDate(newEnd.getDate() + (direction * daysCount));
+    
+    // Prevent going into the future
+    const today = new Date();
+    if (newEnd > today) {
+      setEndDate(today);
+    } else {
+      setEndDate(newEnd);
+    }
+  };
+
+  const jumpToToday = () => {
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    setEndDate(new Date());
+  };
+
+  const handleSelectRange = (type: string, count: number) => {
+    Haptics.selectionAsync();
+    setRangeType(type);
+    setDaysCount(count);
+    setEndDate(new Date());
+    setRangeSelectorVisible(false);
+  };
 
   const handleDayPress = (day: any) => {
-    setSelectedDay(day);
+    setSelectedDayInfo(day);
     setModalVisible(true);
   };
 
-  const isPositive = improvement >= 0;
-
-  // Calculate padding for the calendar grid to align with M T W T F S S
-  // getDay() returns 0 for Sunday, 1 for Monday, etc.
-  // We want Monday = 0, Sunday = 6
-  let padCount = 0;
-  if (heatmapDays && heatmapDays.length > 0) {
-    const firstDay = new Date(heatmapDays[0].date);
-    const startDayOfWeek = firstDay.getDay();
-    padCount = startDayOfWeek === 0 ? 6 : startDayOfWeek - 1;
-  }
-  const paddedDays = Array(padCount).fill(null).concat(heatmapDays);
+  const startDate = new Date(endDate);
+  startDate.setDate(startDate.getDate() - (daysCount - 1));
+  
+  const dateRangeStr = `${monthNamesShort[startDate.getMonth()]} ${startDate.getDate()} – ${monthNamesShort[endDate.getMonth()]} ${endDate.getDate()}, ${endDate.getFullYear()}`;
 
   return (
     <View style={styles.container}>
-      {/* TOP DASHBOARD CARD */}
+      {/* MAIN CALENDAR CARD */}
       <View style={styles.mainCard}>
-        {/* Header */}
-        <View style={styles.headerRow}>
-          <View style={styles.headerLeft}>
-            <View style={styles.iconBox}>
+        
+        {/* TOP METRICS BANNER */}
+        <View style={styles.topMetricsHeader}>
+          <View style={styles.topMetricsLeft}>
+            <View style={styles.topMetricsIcon}>
               <MaterialIcons name="fitness-center" size={20} color={Colors.primary} />
             </View>
-            <View style={styles.headerLeftText}>
-              <Text style={styles.title} numberOfLines={1} adjustsFontSizeToFit>Workout Quality</Text>
-              <Text style={styles.subtitle} numberOfLines={1} adjustsFontSizeToFit>Based on your daily workout rating</Text>
+            <View style={{ flexShrink: 1 }}>
+              <Text style={styles.topMetricsTitle} numberOfLines={1} adjustsFontSizeToFit>Workout Quality</Text>
+              <Text style={styles.topMetricsSubtitle} numberOfLines={1} adjustsFontSizeToFit>Based on your daily workout rating</Text>
             </View>
           </View>
-          <View style={styles.headerRight}>
-            <View style={styles.scoreRow}>
-              <Text style={styles.scoreValue}>{avgRating.toFixed(1)}</Text>
-              <Text style={styles.scoreMax}>/10</Text>
+          <View style={styles.topMetricsRight}>
+            <View style={{ flexDirection: 'row', alignItems: 'flex-end' }}>
+              <Text style={styles.topMetricsScore}>{data.avgRating.toFixed(1)}</Text>
+              <Text style={styles.topMetricsScoreBase}>/10</Text>
             </View>
-            <Text style={styles.subtitleRight} numberOfLines={1} adjustsFontSizeToFit>Avg. Rating (30 Days)</Text>
+            <Text style={styles.topMetricsRightLabel}>Avg. Rating ({rangeType})</Text>
           </View>
         </View>
 
-        {/* Stats Banner */}
-        <View style={styles.statsBanner}>
-          <View style={styles.bannerHalf}>
-            <View style={styles.trendRow}>
-              <MaterialIcons name={isPositive ? "trending-up" : "trending-down"} size={18} color={isPositive ? Colors.primary : '#ff4d4f'} />
-              <Text style={[styles.trendText, { color: isPositive ? Colors.primary : '#ff4d4f' }]}>
-                {isPositive ? '+' : ''}{improvement.toFixed(0)}%
+        <View style={styles.topStatsBanner}>
+          <View style={styles.topStatHalf}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <MaterialIcons name={data.improvement >= 0 ? "trending-up" : "trending-down"} size={18} color={data.improvement >= 0 ? Colors.primary : '#ff4d4f'} />
+              <Text style={[styles.topStatValue, { color: data.improvement >= 0 ? Colors.primary : '#ff4d4f' }]}>
+                {data.improvement >= 0 ? '+' : ''}{data.improvement.toFixed(0)}%
               </Text>
             </View>
-            <Text style={styles.bannerSub}>vs previous 30 days</Text>
+            <Text style={styles.topStatLabel}>vs previous {daysCount} days</Text>
           </View>
           
-          <View style={styles.bannerDivider} />
+          <View style={styles.topStatDivider} />
           
-          <View style={styles.bannerHalf}>
-            <View style={styles.trendRow}>
+          <View style={styles.topStatHalf}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
               <MaterialIcons name="local-fire-department" size={18} color="#fb8c00" />
-              <Text style={styles.bestDayTitle}>Best Day</Text>
+              <Text style={[styles.topStatValue, { color: '#fff' }]}>Best Day</Text>
             </View>
-            <Text style={styles.bannerSub}>
-              {bestDay ? `${new Date(bestDay.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} • ${bestDay.rating}/10` : 'None yet'}
+            <Text style={styles.topStatLabel}>
+              {data.bestDay ? `${monthNamesShort[new Date(data.bestDay.date).getMonth()]} ${new Date(data.bestDay.date).getDate()} • ${data.bestDay.rating}/10` : 'None yet'}
             </Text>
           </View>
         </View>
 
-        {/* Heatmap Section */}
-        <View style={styles.heatmapWrapper}>
-          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginBottom: 4 }}>
-            <Text style={styles.dayHeaderTextRight}>Last 30 Days</Text>
-          </View>
-          {/* Day Headers */}
-          <View style={[styles.dayLetters, { marginBottom: Spacing.sm }]}>
-            {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => (
-              <Text key={i} style={[styles.dayHeaderText, { width: squareWidth }]}>{d}</Text>
-            ))}
-          </View>
+        {/* Header Navigation */}
+        <View style={styles.headerRow}>
+          <TouchableOpacity style={styles.navButton} onPress={() => shiftRange(-1)}>
+            <MaterialIcons name="chevron-left" size={24} color="#888" />
+          </TouchableOpacity>
           
-          {/* Grid */}
-          <View style={styles.heatmapGrid}>
-            {paddedDays.map((day: any, i: number) => {
-              if (!day) {
-                return <View key={`pad-${i}`} style={[styles.daySquare, { backgroundColor: 'transparent' }]} />;
-              }
-              return (
-                <TouchableOpacity
-                  key={i}
-                  activeOpacity={0.7}
-                  onPress={() => handleDayPress(day)}
-                  style={[
-                    styles.daySquare,
-                    { backgroundColor: getRatingColor(day.rating) }
-                  ]}
-                />
-              );
-            })}
-          </View>
-          
-          {/* Legend */}
-          <View style={styles.legendRow}>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendBox, {backgroundColor: '#2c2e33'}]} />
-              <Text style={styles.legendText}>None</Text>
+          <TouchableOpacity style={styles.titleWrapper} onPress={() => setRangeSelectorVisible(true)}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={styles.title}>{rangeType}</Text>
+              <MaterialIcons name="keyboard-arrow-down" size={20} color="#888" style={{marginLeft: 4}} />
             </View>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendBox, {backgroundColor: '#e53935'}]} />
-              <Text style={styles.legendText}>Poor{"\n"}(1-3)</Text>
+            <Text style={styles.subtitle}>{dateRangeStr}</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.navButton} onPress={() => shiftRange(1)}>
+            <MaterialIcons name="chevron-right" size={24} color="#888" />
+          </TouchableOpacity>
+        </View>
+
+        {/* Day Headers */}
+        <View style={styles.dayLetters}>
+          {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d, i) => (
+            <View key={i} style={{ width: `${100/7}%`, alignItems: 'center' }}>
+              <Text style={styles.dayHeaderText}>{d}</Text>
             </View>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendBox, {backgroundColor: '#fb8c00'}]} />
-              <Text style={styles.legendText}>Fair{"\n"}(4-6)</Text>
+          ))}
+        </View>
+        
+        {/* Grid */}
+        <View style={styles.heatmapGrid}>
+          {calendarGrid.map((day: any, i: number) => (
+            <View key={i} style={{ width: `${100/7}%`, padding: 3 }}>
+              <DayCell day={day} onPress={handleDayPress} />
             </View>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendBox, {backgroundColor: '#fdd835'}]} />
-              <Text style={styles.legendText}>Good{"\n"}(7-8)</Text>
-            </View>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendBox, {backgroundColor: '#7cb342'}]} />
-              <Text style={styles.legendText}>Great{"\n"}(9)</Text>
-            </View>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendBox, {backgroundColor: '#388e3c'}]} />
-              <Text style={styles.legendText}>Elite{"\n"}(10)</Text>
-            </View>
-          </View>
+          ))}
         </View>
       </View>
 
@@ -185,22 +298,22 @@ export const WorkoutQualityDashboard = () => {
           <View style={styles.statsRow}>
             <View style={styles.statCol}>
               <Text style={styles.statLabel} numberOfLines={1} adjustsFontSizeToFit>Workouts</Text>
-              <Text style={[styles.statValue, {color: '#b388ff'}]} numberOfLines={1} adjustsFontSizeToFit>{thisMonthWorkouts}</Text>
+              <Text style={[styles.statValue, {color: '#b388ff'}]} numberOfLines={1} adjustsFontSizeToFit>{data.thisMonthWorkouts}</Text>
             </View>
             <View style={styles.statDivider} />
             <View style={styles.statCol}>
               <Text style={styles.statLabel} numberOfLines={1} adjustsFontSizeToFit>Avg. Rating</Text>
-              <View style={styles.valueRow}>
-                <Text style={[styles.statValue, {color: '#b388ff'}]} numberOfLines={1} adjustsFontSizeToFit>{thisMonthAvgRating.toFixed(1)}</Text>
-                <Text style={[styles.statSub, {color: '#b388ff'}]}>/10</Text>
+              <View style={{flexDirection: 'row', alignItems: 'baseline'}}>
+                <Text style={[styles.statValue, {color: '#b388ff'}]} numberOfLines={1} adjustsFontSizeToFit>{data.thisMonthAvgRating.toFixed(1)}</Text>
+                <Text style={{fontFamily: 'Inter-Medium', fontSize: 12, color: '#b388ff'}}>/10</Text>
               </View>
             </View>
             <View style={styles.statDivider} />
             <View style={styles.statCol}>
               <Text style={styles.statLabel} numberOfLines={1} adjustsFontSizeToFit>Highest</Text>
-              <View style={styles.valueRow}>
-                <Text style={[styles.statValue, {color: '#b388ff'}]} numberOfLines={1} adjustsFontSizeToFit>{thisMonthHighestRating}</Text>
-                <Text style={[styles.statSub, {color: '#b388ff'}]}>/10</Text>
+              <View style={{flexDirection: 'row', alignItems: 'baseline'}}>
+                <Text style={[styles.statValue, {color: '#b388ff'}]} numberOfLines={1} adjustsFontSizeToFit>{data.thisMonthHighestRating}</Text>
+                <Text style={{fontFamily: 'Inter-Medium', fontSize: 12, color: '#b388ff'}}>/10</Text>
               </View>
             </View>
           </View>
@@ -214,87 +327,52 @@ export const WorkoutQualityDashboard = () => {
             </View>
             <Text style={styles.cardTitle}>Insight</Text>
           </View>
-          <View style={styles.insightContentRow}>
-            <Text style={styles.insightText}>
+          <View style={{flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 12}}>
+            <Text style={{fontFamily: 'Inter-Regular', fontSize: 13, color: '#aaa', lineHeight: 20}}>
               Your workouts were strongest on{"\n"}
-              <Text style={{color: '#84ffff'}}>Tuesdays and Fridays.</Text>
+              <Text style={{color: '#84ffff', fontFamily: 'Inter-Medium'}}>Tuesdays and Fridays.</Text>
             </Text>
             <MaterialIcons name="chevron-right" size={24} color="#444" />
           </View>
         </View>
       </View>
-      
-      <Text style={styles.footerHint}>Tap any day to see details and notes</Text>
 
-      {/* BOTTOM SHEET MODAL */}
-      <Modal
-        visible={modalVisible}
-        animationType="slide"
-        transparent={true}
-        onRequestClose={() => setModalVisible(false)}
-      >
+      {/* Range Selector Modal */}
+      <Modal visible={rangeSelectorVisible} transparent={true} animationType="fade">
+        <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setRangeSelectorVisible(false)}>
+          <View style={styles.rangeModalContent}>
+            <Text style={styles.rangeModalTitle}>Select Range</Text>
+            {[
+              { label: 'Last 7 Days', count: 7 },
+              { label: 'Last 14 Days', count: 14 },
+              { label: 'Last 30 Days', count: 30 },
+              { label: 'Last 90 Days', count: 90 },
+            ].map(r => (
+              <TouchableOpacity key={r.label} style={styles.rangeOption} onPress={() => handleSelectRange(r.label, r.count)}>
+                <Text style={[styles.rangeOptionText, rangeType === r.label && { color: Colors.primary, fontFamily: 'Inter-Bold' }]}>
+                  {r.label}
+                </Text>
+                {rangeType === r.label && <MaterialIcons name="check" size={20} color={Colors.primary} />}
+              </TouchableOpacity>
+            ))}
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* Day Detail Modal (Simplified for scope) */}
+      <Modal visible={modalVisible} transparent={true} animationType="slide">
         <View style={styles.modalOverlay}>
-          <TouchableOpacity style={styles.modalDismissArea} onPress={() => setModalVisible(false)} />
-          <View style={styles.bottomSheet}>
-            {selectedDay && (
+          <View style={styles.dayModalContent}>
+            {selectedDayInfo && (
               <>
-                <View style={styles.sheetHeader}>
-                  <Text style={styles.sheetTitle}>
-                    {new Date(selectedDay.date).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}
-                  </Text>
-                  <TouchableOpacity onPress={() => setModalVisible(false)}>
-                    <MaterialIcons name="close" size={24} color={'#8f9378'} />
-                  </TouchableOpacity>
-                </View>
-
-                {selectedDay.rating > 0 ? (
-                  <ScrollView style={styles.sheetContent}>
-                    <View style={styles.ratingBadgeContainer}>
-                      <View style={[styles.ratingBadge, { backgroundColor: getRatingColor(selectedDay.rating) }]}>
-                        <Text style={styles.ratingBadgeText}>{selectedDay.rating}/10 - {getRatingLabel(selectedDay.rating)}</Text>
-                      </View>
-                    </View>
-
-                    <View style={styles.detailRow}>
-                      <MaterialIcons name="fitness-center" size={20} color={Colors.primary} />
-                      <View style={styles.detailTextContainer}>
-                        <Text style={styles.detailLabel}>Workout Name</Text>
-                        <Text style={styles.detailValue}>{selectedDay.workoutName}</Text>
-                      </View>
-                    </View>
-
-                    <View style={styles.detailRow}>
-                      <MaterialIcons name="timer" size={20} color={Colors.primary} />
-                      <View style={styles.detailTextContainer}>
-                        <Text style={styles.detailLabel}>Duration</Text>
-                        <Text style={styles.detailValue}>{Math.floor(selectedDay.durationSeconds / 60)} minutes</Text>
-                      </View>
-                    </View>
-
-                    <View style={styles.detailRow}>
-                      <MaterialIcons name="accessibility-new" size={20} color={Colors.primary} />
-                      <View style={styles.detailTextContainer}>
-                        <Text style={styles.detailLabel}>Muscle Groups Trained</Text>
-                        <Text style={styles.detailValue}>{selectedDay.muscleGroups || 'None Specified'}</Text>
-                      </View>
-                    </View>
-
-                    <View style={styles.detailRow}>
-                      <MaterialIcons name="notes" size={20} color={Colors.primary} />
-                      <View style={styles.detailTextContainer}>
-                        <Text style={styles.detailLabel}>Workout Notes</Text>
-                        <Text style={styles.detailValue}>{selectedDay.notes || 'No notes available.'}</Text>
-                      </View>
-                    </View>
-                  </ScrollView>
+                <Text style={styles.dayModalTitle}>{selectedDayInfo.date}</Text>
+                <Text style={styles.dayModalText}>Status: {selectedDayInfo.status}</Text>
+                {selectedDayInfo.workoutName ? (
+                  <Text style={styles.dayModalText}>Workout: {selectedDayInfo.workoutName} ({selectedDayInfo.rating}/10)</Text>
                 ) : (
-                  <View style={styles.noDataContainer}>
-                    <MaterialIcons name="event-busy" size={48} color={'#8f9378'} />
-                    <Text style={styles.noDataText}>No workout logged for this day.</Text>
-                  </View>
+                  <Text style={styles.dayModalText}>No workout recorded.</Text>
                 )}
-
-                <Button title="Close" onPress={() => setModalVisible(false)} style={styles.closeBtn} />
+                <Button title="Close" onPress={() => setModalVisible(false)} style={{marginTop: 20}} />
               </>
             )}
           </View>
@@ -306,355 +384,340 @@ export const WorkoutQualityDashboard = () => {
 
 const styles = StyleSheet.create({
   container: {
-    gap: Spacing.md,
-    marginVertical: Spacing.md,
+    paddingHorizontal: Spacing.md,
+    marginBottom: Spacing.xl,
   },
   mainCard: {
-    backgroundColor: '#17171a',
+    backgroundColor: '#0f1013', // Deep premium dark background
     borderRadius: Rounded.xl,
-    padding: Spacing.lg,
+    padding: 20,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
+    borderColor: '#222',
   },
   headerRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: Spacing.lg,
-    width: '100%',
-  },
-  headerLeft: {
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.sm,
-    flex: 1,
-    paddingRight: Spacing.sm,
+    marginBottom: 24,
   },
-  headerLeftText: {
-    flex: 1,
-    marginRight: Spacing.xs,
-  },
-  iconBox: {
-    width: 40,
-    height: 40,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-    backgroundColor: '#1c1f1c',
+  navButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#1a1b20',
     justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#333',
+  },
+  titleWrapper: {
     alignItems: 'center',
   },
   title: {
     fontFamily: 'Inter-Bold',
-    fontSize: 20,
-    color: Colors.text,
+    fontSize: 18,
+    color: '#fff',
   },
   subtitle: {
     fontFamily: 'Inter-Regular',
-    fontSize: 11,
+    fontSize: 12,
     color: '#888',
     marginTop: 2,
-  },
-  subtitleRight: {
-    fontFamily: 'Inter-Regular',
-    fontSize: 10,
-    color: '#888',
-    marginTop: 2,
-  },
-  headerRight: {
-    alignItems: 'flex-end',
-    flexShrink: 1,
-    maxWidth: '40%',
-  },
-  scoreRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-  },
-  scoreValue: {
-    fontFamily: 'Inter-Bold',
-    fontSize: 28,
-    color: Colors.primary,
-  },
-  scoreMax: {
-    fontFamily: 'Inter-SemiBold',
-    fontSize: 14,
-    color: Colors.primary,
-    marginLeft: 2,
-  },
-  statsBanner: {
-    flexDirection: 'row',
-    backgroundColor: '#131416',
-    borderRadius: Rounded.md,
-    paddingVertical: Spacing.md,
-    paddingHorizontal: Spacing.md,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.03)',
-    marginBottom: Spacing.xl,
-  },
-  bannerHalf: {
-    flex: 1,
-  },
-  bannerDivider: {
-    width: 1,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    marginHorizontal: Spacing.md,
-  },
-  trendRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginBottom: 2,
-  },
-  trendText: {
-    fontFamily: 'Inter-Bold',
-    fontSize: 14,
-  },
-  bestDayTitle: {
-    fontFamily: 'Inter-Bold',
-    fontSize: 14,
-    color: '#fff',
-  },
-  bannerSub: {
-    fontFamily: 'Inter-Regular',
-    fontSize: 11,
-    color: '#888',
-  },
-  heatmapWrapper: {
-    marginTop: Spacing.xs,
-  },
-  dayHeaders: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-end',
-    marginBottom: Spacing.sm,
   },
   dayLetters: {
     flexDirection: 'row',
-    gap: 4,
+    marginBottom: 12,
   },
   dayHeaderText: {
     fontFamily: 'Inter-Medium',
-    fontSize: 11,
-    color: '#666',
-    textAlign: 'center',
-  },
-  dayHeaderTextRight: {
-    fontFamily: 'Inter-Medium',
     fontSize: 12,
     color: '#888',
+    textAlign: 'center',
   },
   heatmapGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 4,
   },
   daySquare: {
-    width: squareWidth,
-    height: 14,
-    borderRadius: 3,
+    width: '100%',
+    aspectRatio: 1, // Perfectly square
+    borderRadius: 8,
   },
-  legendRow: {
+  daySquareInner: {
+    width: '100%',
+    height: '100%',
+    padding: 4, // Explicit padding guarantees text never touches the border
+    alignItems: 'center',
+  },
+  dateBlock: {
+    height: '60%',
+    width: '100%',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  monthBlock: {
+    height: '40%',
+    width: '100%',
+    justifyContent: 'flex-start',
+    alignItems: 'center',
+  },
+  daySquareText: {
+    fontFamily: 'Inter-SemiBold',
+    fontSize: 22,
+    textAlign: 'center',
+    includeFontPadding: false,
+  },
+  daySquareSub: {
+    fontFamily: 'Inter-SemiBold',
+    fontSize: 14,
+    textAlign: 'center',
+    includeFontPadding: false,
+  },
+  bottomSection: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginTop: Spacing.lg,
-    paddingTop: Spacing.sm,
-    flexWrap: 'wrap',
-    gap: 4,
+    alignItems: 'center',
+    marginTop: 24,
+    paddingTop: 20,
+    borderTopWidth: 1,
+    borderTopColor: '#222',
   },
-  legendItem: {
+  bottomLeft: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 6,
+    alignItems: 'center',
+    gap: 12,
   },
-  legendBox: {
-    width: 12,
-    height: 12,
-    borderRadius: 2,
+  calendarIconWrapper: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: '#333',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  bottomLabel: {
+    fontFamily: 'Inter-Regular',
+    fontSize: 11,
+    color: '#888',
+  },
+  bottomValue: {
+    fontFamily: 'Inter-Medium',
+    fontSize: 13,
+    color: '#fff',
     marginTop: 2,
   },
-  legendText: {
+  todayButton: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: '#222',
+    borderWidth: 1,
+    borderColor: '#333',
+  },
+  todayButtonText: {
+    fontFamily: 'Inter-Medium',
+    fontSize: 13,
+    color: '#fff',
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.7)',
+    justifyContent: 'flex-end',
+  },
+  rangeModalContent: {
+    backgroundColor: '#1a1b20',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: 24,
+  },
+  rangeModalTitle: {
+    fontFamily: 'Inter-Bold',
+    fontSize: 18,
+    color: '#fff',
+    marginBottom: 16,
+  },
+  rangeOption: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#222',
+  },
+  rangeOptionText: {
+    fontFamily: 'Inter-Medium',
+    fontSize: 16,
+    color: '#ccc',
+  },
+  dayModalContent: {
+    backgroundColor: '#1a1b20',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: 24,
+    minHeight: 250,
+  },
+  dayModalTitle: {
+    fontFamily: 'Inter-Bold',
+    fontSize: 20,
+    color: '#fff',
+    marginBottom: 10,
+  },
+  dayModalText: {
     fontFamily: 'Inter-Regular',
-    fontSize: 10,
+    fontSize: 16,
+    color: '#ccc',
+    marginBottom: 6,
+  },
+  topMetricsHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: 20,
+  },
+  topMetricsLeft: {
+    flexDirection: 'row',
+    gap: 12,
+    flexShrink: 1, // Allow text to shrink if screen is narrow
+  },
+  topMetricsIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: '#1a1b20',
+    borderWidth: 1,
+    borderColor: '#333',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  topMetricsTitle: {
+    fontFamily: 'Inter-Bold',
+    fontSize: 18,
+    color: '#fff',
+  },
+  topMetricsSubtitle: {
+    fontFamily: 'Inter-Regular',
+    fontSize: 12,
     color: '#888',
-    lineHeight: 14,
+    marginTop: 2,
+  },
+  topMetricsRight: {
+    alignItems: 'flex-end',
+  },
+  topMetricsScore: {
+    fontFamily: 'Inter-Bold',
+    fontSize: 28,
+    color: Colors.primary,
+    lineHeight: 32,
+  },
+  topMetricsScoreBase: {
+    fontFamily: 'Inter-Medium',
+    fontSize: 16,
+    color: Colors.primary,
+    marginBottom: 4,
+    marginLeft: 2,
+  },
+  topMetricsRightLabel: {
+    fontFamily: 'Inter-Regular',
+    fontSize: 11,
+    color: '#888',
+    marginTop: 2,
+  },
+  topStatsBanner: {
+    flexDirection: 'row',
+    backgroundColor: '#16171b',
+    borderRadius: 12,
+    padding: 16,
+    marginBottom: 24,
+    borderWidth: 1,
+    borderColor: '#222',
+  },
+  topStatHalf: {
+    flex: 1,
+    justifyContent: 'center',
+  },
+  topStatDivider: {
+    width: 1,
+    backgroundColor: '#333',
+    marginHorizontal: 16,
+  },
+  topStatValue: {
+    fontFamily: 'Inter-Bold',
+    fontSize: 14,
+  },
+  topStatLabel: {
+    fontFamily: 'Inter-Regular',
+    fontSize: 12,
+    color: '#888',
+    marginTop: 4,
   },
   bottomCardsRow: {
+    marginTop: 16,
     flexDirection: 'row',
-    gap: Spacing.sm, // Reduced gap between cards
+    gap: 12,
   },
   bottomCard: {
     flex: 1,
-    backgroundColor: '#17171a',
-    borderRadius: Rounded.xl,
-    padding: Spacing.sm, // Reduced padding to allow more space
+    padding: 16,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
+    borderColor: '#222',
   },
   monthCard: {
-    backgroundColor: '#1a1625',
-    borderColor: 'rgba(179, 136, 255, 0.1)',
+    backgroundColor: '#1a1829', // Slight purple tint
   },
   insightCard: {
-    backgroundColor: '#141c1f',
-    borderColor: 'rgba(132, 255, 255, 0.1)',
+    backgroundColor: '#131e24', // Slight cyan tint
   },
   cardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.sm,
-    marginBottom: Spacing.md,
+    gap: 8,
   },
   cardIconBoxMonth: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: 'rgba(179, 136, 255, 0.1)',
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#b388ff20',
     justifyContent: 'center',
     alignItems: 'center',
   },
   cardIconBoxInsight: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: 'rgba(132, 255, 255, 0.1)',
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#84ffff20',
     justifyContent: 'center',
     alignItems: 'center',
   },
   cardTitle: {
     fontFamily: 'Inter-SemiBold',
-    fontSize: 14,
+    fontSize: 15,
     color: '#fff',
   },
   statsRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    marginTop: 16,
   },
   statCol: {
     flex: 1,
-    paddingHorizontal: 2,
   },
   statDivider: {
     width: 1,
-    height: '100%',
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    marginHorizontal: 4,
+    height: 30,
+    backgroundColor: '#333',
+    marginHorizontal: 8,
   },
   statLabel: {
     fontFamily: 'Inter-Regular',
-    fontSize: 10,
+    fontSize: 11,
     color: '#888',
     marginBottom: 4,
   },
-  valueRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-  },
   statValue: {
     fontFamily: 'Inter-Bold',
-    fontSize: 16,
-  },
-  statSub: {
-    fontFamily: 'Inter-SemiBold',
-    fontSize: 10,
-  },
-  insightContentRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  insightText: {
-    flex: 1,
-    fontFamily: 'Inter-Regular',
-    fontSize: 12,
-    color: '#aaa',
-    lineHeight: 16,
-    paddingRight: Spacing.sm,
-  },
-  footerHint: {
-    fontFamily: 'Inter-Medium',
-    fontSize: 13,
-    color: '#555',
-    textAlign: 'center',
-    marginTop: Spacing.xs,
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    justifyContent: 'flex-end',
-  },
-  modalDismissArea: {
-    flex: 1,
-  },
-  bottomSheet: {
-    backgroundColor: Colors.surface,
-    borderTopLeftRadius: Rounded.xl,
-    borderTopRightRadius: Rounded.xl,
-    padding: Spacing.lg,
-    maxHeight: '70%',
-  },
-  sheetHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: Spacing.lg,
-  },
-  sheetTitle: {
-    fontFamily: 'Inter-Bold',
     fontSize: 20,
-    color: Colors.text,
-  },
-  sheetContent: {
-    marginBottom: Spacing.md,
-  },
-  ratingBadgeContainer: {
-    flexDirection: 'row',
-    marginBottom: Spacing.lg,
-  },
-  ratingBadge: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: Rounded.full,
-  },
-  ratingBadgeText: {
-    fontFamily: 'Inter-Bold',
-    fontSize: 14,
-    color: '#fff',
-  },
-  detailRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    marginBottom: Spacing.md,
-    backgroundColor: 'rgba(255,255,255,0.03)',
-    padding: Spacing.md,
-    borderRadius: Rounded.md,
-  },
-  detailTextContainer: {
-    marginLeft: Spacing.md,
-    flex: 1,
-  },
-  detailLabel: {
-    fontFamily: 'Inter-Medium',
-    fontSize: 12,
-    color: '#8f9378',
-    marginBottom: 2,
-  },
-  detailValue: {
-    fontFamily: 'Inter-SemiBold',
-    fontSize: 15,
-    color: Colors.text,
-  },
-  noDataContainer: {
-    alignItems: 'center',
-    paddingVertical: Spacing.xl * 2,
-    gap: Spacing.md,
-  },
-  noDataText: {
-    fontFamily: 'Inter-Medium',
-    fontSize: 16,
-    color: Colors.textSecondary,
-  },
-  closeBtn: {
-    marginTop: Spacing.sm,
   }
 });

@@ -36,6 +36,9 @@ src/
 │   ├── Button.tsx
 │   ├── GlassCard.tsx
 │   └── Input.tsx
+├── components/           # Larger feature components
+│   └── ui/
+│       └── WorkoutQualityDashboard.tsx # Advanced calendar & metrics UI
 └── constants/            # Design system and configuration
     └── theme.ts          # "Kinetic Noir" styling tokens (Colors, Spacing, Typography)
 ```
@@ -44,7 +47,7 @@ src/
 
 ### Data Layer (`src/database/database.ts`)
 The persistence layer uses `expo-sqlite/sync` to maintain local records. It defines the schema for:
-- `User`: Profile settings, biometric toggles, weight unit.
+- `User`: Profile settings, biometric toggles, weight unit, and `scheduled_workout_days` (JSON string array) for workout calendar logic.
 - `WorkoutSession`: Log of completed workouts with duration and volume metrics.
 - `WorkoutExercise` & `ExerciseSet`: Junction tables tracking the exact sets, reps, and weight lifted in a session.
 - `Exercise`: Master list of default and custom exercises.
@@ -59,6 +62,11 @@ Zustand is used to manage transient state (like an ongoing active session) and t
 Uses **Expo Router** file-based routing.
 - **Kinetic Noir Aesthetic:** The UI heavily utilizes glassmorphism (`GlassCard.tsx`), neon accents, and OLED-optimized dark backgrounds.
 - **Active Session Flow:** `active-session.tsx` reads from the Zustand store to render the current exercises and sets. Checking off a set updates the store and triggers a local rest timer countdown. Completing the session flushes the data to SQLite via `store.finishWorkout` and navigates to `completion.tsx`.
+
+### Advanced Dashboard & Analytics
+The dashboard features an advanced calendar UI (`WorkoutQualityDashboard.tsx`) that reads directly from SQLite via Zustand. 
+- It maps the user's `scheduled_workout_days` against completed sessions to dynamically flag days as "Rest", "Completed", or "Missed". 
+- Metrics like "This Month Workouts" and "Avg. Rating" are uniquely calculated via dedicated backend SQLite queries in `store.ts` to keep them insulated from the rolling visual calendar window selection.
 
 ## 4. Typical Data Flow: Completing a Workout
 
