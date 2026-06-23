@@ -6,8 +6,10 @@ import {
   ScrollView, 
   Image, 
   TouchableOpacity,
-  Platform
+  Platform,
+  Alert
 } from 'react-native';
+import Svg, { Circle } from 'react-native-svg';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { MaterialIcons } from '@expo/vector-icons';
@@ -18,19 +20,57 @@ import { toDisplayWeight } from '../../utils/unitConversion';
 import { StatsCollectionModal } from '../../components/StatsCollectionModal';
 import { WorkoutQualityDashboard } from '../../components/ui/WorkoutQualityDashboard';
 
+// Small Progress Ring Component
+const SmallProgressRing = ({ size, strokeWidth, progress, color, backgroundColor, children }: any) => {
+  const radius = (size - strokeWidth) / 2;
+  const circumference = radius * 2 * Math.PI;
+  const strokeDashoffset = circumference - (progress / 100) * circumference;
+
+  return (
+    <View style={{ width: size, height: size, justifyContent: 'center', alignItems: 'center' }}>
+      <Svg width={size} height={size} style={{ position: 'absolute' }}>
+        <Circle
+          stroke={backgroundColor}
+          fill="none"
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          strokeWidth={strokeWidth}
+        />
+        <Circle
+          stroke={color}
+          fill="none"
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          strokeWidth={strokeWidth}
+          strokeDasharray={circumference}
+          strokeDashoffset={strokeDashoffset}
+          strokeLinecap="round"
+          transform={`rotate(-90 ${size / 2} ${size / 2})`}
+        />
+      </Svg>
+      {children}
+    </View>
+  );
+};
+
 export default function HomeDashboard() {
   const router = useRouter();
   const user = useStore(state => state.user);
+  const activeSession = useStore(state => state.activeSession);
   const startWorkout = useStore(state => state.startWorkout);
   const needsStatsUpdate = useStore(state => state.needsStatsUpdate);
   const getHistory = useStore(state => state.getHistory);
   const getPersonalRecords = useStore(state => state.getPersonalRecords);
+  const getDailyStepMetrics = useStore(state => state.getDailyStepMetrics);
   
 
   const [historyCount, setHistoryCount] = useState(0);
-  const [weeklyVolume, setWeeklyVolume] = useState('12k');
+  const [weeklyVolume, setWeeklyVolume] = useState('0');
   const [weeklyHours, setWeeklyHours] = useState('0.0');
   const [topPr, setTopPr] = useState<{ exercise_name: string, weight: number } | null>(null);
+  const [stepMetrics, setStepMetrics] = useState({ steps: 0, distance: 0, calories: 0, active_minutes: 0, daily_step_goal: 10000 });
 
   useEffect(() => {
     if (!user) {
@@ -70,12 +110,19 @@ export default function HomeDashboard() {
     } else {
       setTopPr(null);
     }
+
+    // Load step metrics
+    const metrics = getDailyStepMetrics();
+    setStepMetrics(metrics);
   }, [user]);
 
   const handleStartWorkout = () => {
-    // Start an empty workout session
-    startWorkout('Quick Workout', null);
-    router.push('/active-session');
+    if (activeSession) {
+      router.push('/active-session');
+    } else {
+      startWorkout('Quick Workout', null);
+      router.push('/active-session');
+    }
   };
 
 
@@ -105,11 +152,51 @@ export default function HomeDashboard() {
 
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         
+        {/* Daily Footsteps Widget */}
+        <TouchableOpacity 
+          onPress={() => router.push('/footsteps')}
+          activeOpacity={0.9}
+        >
+          <GlassCard style={{ flexDirection: 'row', alignItems: 'center', padding: Spacing.md, backgroundColor: '#1a1a1a', borderColor: '#222' }}>
+            <SmallProgressRing size={64} strokeWidth={6} progress={Math.min(100, (stepMetrics.steps / stepMetrics.daily_step_goal) * 100)} color="#eaff00" backgroundColor="#333">
+              <MaterialIcons name="directions-walk" size={20} color="#eaff00" />
+            </SmallProgressRing>
+            <View style={{ marginLeft: Spacing.md, flex: 1 }}>
+              <Text style={{ color: '#fff', fontSize: 20, fontFamily: 'Inter-Black' }}>{stepMetrics.steps.toLocaleString()} <Text style={{ fontSize: 12, color: '#888', fontFamily: 'Inter-Medium' }}>/ {stepMetrics.daily_step_goal.toLocaleString()}</Text></Text>
+              <Text style={{ color: '#a0a0a0', fontSize: 12, fontFamily: 'Inter-Bold', marginTop: 2, letterSpacing: 1 }}>STEPS TODAY</Text>
+            </View>
+            <View style={{ alignItems: 'flex-end' }}>
+              <View style={{ backgroundColor: 'rgba(234, 255, 0, 0.1)', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, borderWidth: 1, borderColor: 'rgba(234, 255, 0, 0.3)', marginBottom: 6 }}>
+                <Text style={{ color: '#eaff00', fontSize: 10, fontFamily: 'Inter-Bold', textAlign: 'center' }}>{Math.floor((stepMetrics.steps / stepMetrics.daily_step_goal) * 100)}%</Text>
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <MaterialIcons name="local-fire-department" size={12} color="#ff6b00" />
+                <Text style={{ color: '#a0a0a0', fontSize: 11, fontFamily: 'Inter-SemiBold', marginLeft: 2 }}>
+                  {Math.floor(stepMetrics.calories).toLocaleString()} kcal
+                </Text>
+              </View>
+            </View>
+          </GlassCard>
+        </TouchableOpacity>
+
         <WorkoutQualityDashboard />
 
         {/* Smart Workout Builder Entry */}
         <TouchableOpacity 
-          onPress={() => router.push('/workout-builder')} 
+          onPress={() => {
+            if (activeSession) {
+              Alert.alert(
+                "Workout in Progress",
+                "You already have a workout running. Please finish or cancel it before building a new one.",
+                [
+                  { text: "Cancel", style: "cancel" },
+                  { text: "Resume Workout", onPress: () => router.push('/active-session') }
+                ]
+              );
+            } else {
+              router.push('/workout-builder');
+            }
+          }} 
           style={styles.prClickWrapper}
           activeOpacity={0.95}
         >
@@ -203,8 +290,8 @@ export default function HomeDashboard() {
           onPress={handleStartWorkout}
           activeOpacity={0.88}
         >
-          <MaterialIcons name="play-arrow" size={24} color={Colors.textFixedDark} />
-          <Text style={styles.fabText}>Start Workout</Text>
+          <MaterialIcons name={activeSession ? "play-circle-filled" : "play-arrow"} size={24} color={Colors.textFixedDark} />
+          <Text style={styles.fabText}>{activeSession ? "Resume Workout" : "Start Workout"}</Text>
         </TouchableOpacity>
       </View>
     </SafeAreaView>

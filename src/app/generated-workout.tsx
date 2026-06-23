@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, SafeAreaView, Modal, TextInput } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, SafeAreaView, Modal, TextInput, Alert } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { MaterialIcons } from '@expo/vector-icons';
 import { GlassCard } from '../shared/GlassCard';
@@ -11,6 +11,7 @@ export default function GeneratedWorkoutScreen() {
   const { config } = useLocalSearchParams<{ config: string }>();
   const saveGeneratedTemplate = useStore(s => s.saveGeneratedTemplate);
   const startGeneratedWorkout = useStore(s => s.startGeneratedWorkout);
+  const activeSession = useStore(s => s.activeSession);
 
   const [workout, setWorkout] = useState<GeneratedWorkout | null>(null);
   const [showSaveModal, setShowSaveModal] = useState(false);
@@ -56,6 +57,17 @@ export default function GeneratedWorkoutScreen() {
   };
 
   const handleStart = () => {
+    if (activeSession) {
+      Alert.alert(
+        "Workout in Progress",
+        "You already have a workout running. Please finish or cancel it before starting a new one.",
+        [
+          { text: "Cancel", style: "cancel" },
+          { text: "Resume Workout", onPress: () => router.push('/active-session') }
+        ]
+      );
+      return;
+    }
     startGeneratedWorkout(workout);
     router.push('/active-session');
   };

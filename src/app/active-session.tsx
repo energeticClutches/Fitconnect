@@ -108,10 +108,15 @@ export default function ActiveSession() {
     router.replace('/completion');
   };
 
-  const handleCancel = () => {
+  const handleMinimize = () => {
+    router.replace('/(tabs)/home');
+  };
+
+  const handleCancelWorkout = () => {
     setIsResting(false);
     setActiveRestSet(null);
     cancelWorkout();
+    setFinishModalVisible(false);
     router.replace('/(tabs)/home');
   };
 
@@ -129,8 +134,8 @@ export default function ActiveSession() {
       >
         {/* Header Bar */}
         <View style={styles.header}>
-          <TouchableOpacity onPress={handleCancel} style={styles.cancelBtn}>
-            <Text style={styles.cancelText}>Cancel</Text>
+          <TouchableOpacity onPress={handleMinimize} style={styles.backArrowBtn}>
+            <MaterialIcons name="arrow-back" size={24} color="#ffffff" />
           </TouchableOpacity>
           <View style={styles.timerContainer}>
             <Text style={styles.sessionName}>{activeSession?.name || 'Workout'}</Text>
@@ -138,9 +143,9 @@ export default function ActiveSession() {
           </View>
           <TouchableOpacity 
             onPress={() => setFinishModalVisible(true)} 
-            style={styles.finishBtn}
+            style={styles.finishPillBtn}
           >
-            <Text style={styles.finishText}>Finish</Text>
+            <Text style={styles.finishPillText}>Finish</Text>
           </TouchableOpacity>
         </View>
 
@@ -151,48 +156,21 @@ export default function ActiveSession() {
             <GlassCard key={exIdx} style={styles.exerciseCard}>
               {/* Exercise Card Title Header */}
               <View style={styles.exerciseHeader}>
-                <View style={styles.exerciseTitleRow}>
-                  <View style={styles.iconBg}>
-                    <MaterialIcons name={(ex.iconName || 'fitness-center') as any} size={20} color={Colors.primary} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.exerciseName}>{ex.name}</Text>
-                    <Text style={styles.exerciseCategory}>{ex.category}</Text>
-                    {(ex.level || ex.equipment) && (
-                      <View style={styles.badgeContainer}>
-                        {ex.level && (
-                          <View style={styles.badge}>
-                            <Text style={styles.badgeText}>{ex.level}</Text>
-                          </View>
-                        )}
-                        {ex.equipment && (
-                          <View style={styles.badge}>
-                            <Text style={styles.badgeText}>{ex.equipment}</Text>
-                          </View>
-                        )}
-                      </View>
-                    )}
+                <View style={styles.exerciseTitleCol}>
+                  <Text style={styles.exerciseName}>{ex.name}</Text>
+                  <View style={styles.historyRow}>
+                    <MaterialIcons name="history" size={12} color="#888" />
+                    <Text style={styles.historyText}>Last: 140 lbs x 10, 10, 8</Text>
                   </View>
                 </View>
                 
                 {/* Exercise Actions */}
                 <View style={styles.exerciseActions}>
-                  {/* Plate Calculator Button */}
-                  <TouchableOpacity 
-                    onPress={() => router.push('/plate-calculator')}
-                    style={styles.calcBtn}
-                    activeOpacity={0.7}
-                  >
-                    <MaterialIcons name="calculate" size={20} color={Colors.primary} />
-                  </TouchableOpacity>
-                  
-                  {/* Delete Exercise Button */}
                   <TouchableOpacity 
                     onPress={() => removeExerciseFromSession(exIdx)}
-                    style={styles.deleteExBtn}
-                    activeOpacity={0.7}
+                    style={styles.moreBtn}
                   >
-                    <MaterialIcons name="delete" size={20} color={Colors.error} />
+                    <MaterialIcons name="more-horiz" size={24} color="#888" />
                   </TouchableOpacity>
                 </View>
               </View>
@@ -200,9 +178,11 @@ export default function ActiveSession() {
               {/* Set Headers */}
               <View style={styles.setRowHeader}>
                 <Text style={[styles.setHeaderText, { width: 40 }]}>Set</Text>
-                <Text style={[styles.setHeaderText, { flex: 1, textAlign: 'center' }]}>Weight ({weightUnit})</Text>
+                <Text style={[styles.setHeaderText, { flex: 1, textAlign: 'center' }]}>LBS</Text>
                 <Text style={[styles.setHeaderText, { flex: 1, textAlign: 'center' }]}>Reps</Text>
-                <Text style={[styles.setHeaderText, { width: 50, textAlign: 'right' }]}>Log</Text>
+                <Text style={[styles.setHeaderText, { width: 50, textAlign: 'center' }]}>
+                  <MaterialIcons name="check" size={14} color="#888" />
+                </Text>
               </View>
 
               {/* Sets List */}
@@ -217,36 +197,43 @@ export default function ActiveSession() {
                       onPress={() => updateSet(exIdx, setIdx, { isWarmup: !set.isWarmup })}
                       style={[styles.setIndexBtn, set.isWarmup && styles.setWarmupBadge]}
                     >
-                      <Text style={[styles.setIndexText, set.isWarmup && styles.setWarmupText]}>
+                      <Text style={[
+                        styles.setIndexText, 
+                        set.isWarmup ? styles.setWarmupText : (!set.isCompleted && activeRestSet?.setIdx !== setIdx ? styles.setIndexInactive : null)
+                      ]}>
                         {set.isWarmup ? 'W' : setIdx + 1}
                       </Text>
                     </TouchableOpacity>
 
                     {/* Weight Input */}
-                    <TextInput
-                      style={[styles.setInput, { flex: 1 }]}
-                      value={set.weight.toString()}
-                      onChangeText={(txt) => {
-                        const val = parseFloat(txt) || 0;
-                        updateSet(exIdx, setIdx, { weight: val });
-                      }}
-                      keyboardType="numeric"
-                      placeholder="0"
-                      keyboardAppearance="dark"
-                    />
+                    <View style={styles.inputWrapper}>
+                      <TextInput
+                        style={styles.setInput}
+                        value={set.weight.toString()}
+                        onChangeText={(txt) => {
+                          const val = parseFloat(txt) || 0;
+                          updateSet(exIdx, setIdx, { weight: val });
+                        }}
+                        keyboardType="numeric"
+                        placeholder="0"
+                        keyboardAppearance="dark"
+                      />
+                    </View>
 
                     {/* Reps Input */}
-                    <TextInput
-                      style={[styles.setInput, { flex: 1 }]}
-                      value={set.reps.toString()}
-                      onChangeText={(txt) => {
-                        const val = parseInt(txt) || 0;
-                        updateSet(exIdx, setIdx, { reps: val });
-                      }}
-                      keyboardType="numeric"
-                      placeholder="0"
-                      keyboardAppearance="dark"
-                    />
+                    <View style={styles.inputWrapper}>
+                      <TextInput
+                        style={styles.setInput}
+                        value={set.reps.toString()}
+                        onChangeText={(txt) => {
+                          const val = parseInt(txt) || 0;
+                          updateSet(exIdx, setIdx, { reps: val });
+                        }}
+                        keyboardType="numeric"
+                        placeholder="0"
+                        keyboardAppearance="dark"
+                      />
+                    </View>
 
                     {/* Check / Delete Controls */}
                     <View style={styles.setActionRow}>
@@ -268,39 +255,54 @@ export default function ActiveSession() {
                           }
                         }}
                         style={[
-                          styles.checkCircle,
-                          set.isCompleted && styles.checkCircleChecked
+                          styles.checkSquare,
+                          set.isCompleted && styles.checkSquareChecked
                         ]}
                         activeOpacity={0.7}
                       >
-                        {set.isCompleted && <MaterialIcons name="done" size={14} color="#000000" />}
+                        {set.isCompleted && <MaterialIcons name="done" size={16} color="#ffffff" />}
                       </TouchableOpacity>
                     </View>
                   </View>
 
                   {/* Inline Rest Timer Bar */}
                   {isResting && activeRestSet?.exIdx === exIdx && activeRestSet?.setIdx === setIdx && (
-                    <TouchableOpacity 
-                      style={styles.restBarContainer}
-                      activeOpacity={0.8}
-                      onPress={() => {
-                        setIsResting(false);
-                        setRestTimeLeft(0);
-                        setActiveRestSet(null);
-                      }}
-                    >
-                      {/* Background Progress */}
-                      <View 
-                        style={[
-                          styles.restBarProgress, 
-                          { width: `${(restTimeLeft / REST_DURATION) * 100}%` }
-                        ]} 
-                      />
-                      {/* Foreground Content */}
-                      <View style={styles.restBarContent}>
-                        <Text style={styles.restBarText}>{formatTimer(restTimeLeft)}</Text>
+                    <View style={styles.restTimerWrapper}>
+                      <View style={styles.restTimerBox}>
+                        <View style={styles.restTimerLeft}>
+                          <Text style={styles.restTimerLabel}>RESTING</Text>
+                          <Text style={styles.restTimerTime}>{formatTimer(restTimeLeft)}</Text>
+                        </View>
+                        <View style={styles.restTimerRight}>
+                          <TouchableOpacity 
+                            style={styles.restAddBtn}
+                            onPress={() => setRestTimeLeft(prev => prev + 30)}
+                            activeOpacity={0.7}
+                          >
+                            <Text style={styles.restAddBtnText}>+ 30s</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity 
+                            style={styles.restSkipBtn}
+                            onPress={() => {
+                              setIsResting(false);
+                              setRestTimeLeft(0);
+                              setActiveRestSet(null);
+                            }}
+                            activeOpacity={0.7}
+                          >
+                            <Text style={styles.restSkipBtnText}>Skip</Text>
+                          </TouchableOpacity>
+                        </View>
                       </View>
-                    </TouchableOpacity>
+                      <View style={styles.restProgressTrack}>
+                        <View 
+                          style={[
+                            styles.restBarProgress, 
+                            { width: `${(restTimeLeft / REST_DURATION) * 100}%` }
+                          ]} 
+                        />
+                      </View>
+                    </View>
                   )}
                 </View>
               ))}
@@ -311,22 +313,24 @@ export default function ActiveSession() {
                 onPress={() => addSetToExercise(exIdx)}
                 activeOpacity={0.7}
               >
-                <MaterialIcons name="add" size={16} color={Colors.primary} />
+                <MaterialIcons name="add" size={16} color="#888" />
                 <Text style={styles.addSetText}>Add Set</Text>
               </TouchableOpacity>
 
             </GlassCard>
           ))}
 
-          {/* Add Exercise Trigger Button */}
-          <Button
-            title="Add Exercise"
-            variant="secondary"
-            onPress={() => setExerciseSelectorVisible(true)}
-            style={styles.mainAddExBtn}
-          />
-
         </ScrollView>
+
+        {/* Floating Add Exercise Button */}
+        <TouchableOpacity 
+          style={styles.fabBtn} 
+          onPress={() => setExerciseSelectorVisible(true)}
+          activeOpacity={0.8}
+        >
+          <MaterialIcons name="add" size={20} color="#000000" />
+          <Text style={styles.fabText}>Add Exercise</Text>
+        </TouchableOpacity>
 
 
 
@@ -435,19 +439,37 @@ export default function ActiveSession() {
                 maxLength={200}
               />
 
-              <View style={styles.intensityActionRow}>
-                <Button
-                  title="Go Back"
-                  variant="secondary"
-                  onPress={() => setFinishModalVisible(false)}
-                  style={{ flex: 1 }}
-                />
-                <Button
-                  title="Done"
-                  onPress={handleFinish}
-                  hapticFeedback="success"
-                  style={{ flex: 1 }}
-                />
+              <View style={[styles.intensityActionRow, { flexDirection: 'column' }]}>
+                <View style={{ flexDirection: 'row', gap: Spacing.sm }}>
+                  <Button
+                    title="Go Back"
+                    variant="secondary"
+                    onPress={() => setFinishModalVisible(false)}
+                    style={{ flex: 1 }}
+                  />
+                  <Button
+                    title="Done"
+                    onPress={handleFinish}
+                    hapticFeedback="success"
+                    style={{ flex: 1 }}
+                  />
+                </View>
+                <TouchableOpacity 
+                  onPress={handleCancelWorkout}
+                  style={{
+                    marginTop: Spacing.sm,
+                    paddingVertical: Spacing.sm,
+                    alignItems: 'center',
+                    borderWidth: 1,
+                    borderColor: 'rgba(255, 60, 60, 0.3)',
+                    backgroundColor: 'rgba(255, 60, 60, 0.1)',
+                    borderRadius: Rounded.sm,
+                  }}
+                >
+                  <Text style={{ color: '#ff3c3c', fontFamily: 'Inter-Medium', fontSize: 14 }}>
+                    Cancel Workout
+                  </Text>
+                </TouchableOpacity>
               </View>
             </GlassCard>
           </View>
@@ -463,218 +485,271 @@ const styles = StyleSheet.create({
     backgroundColor: '#000000',
   },
   header: {
-    height: 56,
+    height: 60,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: Spacing.marginMobile,
-    borderBottomColor: 'rgba(255, 255, 255, 0.08)',
-    borderBottomWidth: 1,
-    backgroundColor: '#131313',
+    backgroundColor: '#000000',
   },
-  cancelBtn: {
-    paddingRight: Spacing.sm,
-  },
-  cancelText: {
-    ...Typography.labelMd,
-    color: Colors.error,
+  backArrowBtn: {
+    width: 40,
+    alignItems: 'flex-start',
   },
   timerContainer: {
     alignItems: 'center',
+    flex: 1,
   },
   sessionName: {
-    ...Typography.labelSm,
-    color: Colors.textSecondary,
-    fontSize: 10,
-    textTransform: 'uppercase',
+    ...Typography.headlineSm,
+    color: '#ffffff',
+    fontWeight: '800',
   },
   timer: {
-    ...Typography.headlineMd,
+    ...Typography.labelSm,
     color: Colors.primary,
     fontWeight: '700',
-    marginTop: -4,
+    marginTop: 2,
   },
-  finishBtn: {
-    paddingLeft: Spacing.sm,
+  finishPillBtn: {
+    backgroundColor: Colors.primary,
+    paddingHorizontal: 16,
+    paddingVertical: 6,
+    borderRadius: Rounded.full,
+    width: 80,
+    alignItems: 'center',
   },
-  finishText: {
-    ...Typography.labelMd,
-    color: Colors.primary,
+  finishPillText: {
+    color: '#000000',
     fontWeight: '700',
+    fontSize: 14,
   },
   scrollContent: {
     paddingHorizontal: Spacing.marginMobile,
     paddingTop: Spacing.md,
-    paddingBottom: 48,
+    paddingBottom: 100,
     gap: Spacing.md,
   },
   exerciseCard: {
-    padding: Spacing.sm,
+    padding: Spacing.md,
+    backgroundColor: '#1C1C1E',
+    borderColor: '#2C2C2E',
+    borderWidth: 1,
+    borderRadius: 16,
   },
   exerciseHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: Spacing.sm,
+    alignItems: 'flex-start',
+    marginBottom: Spacing.md,
   },
-  exerciseTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
+  exerciseTitleCol: {
     flex: 1,
-  },
-  iconBg: {
-    width: 36,
-    height: 36,
-    borderRadius: Rounded.full,
-    backgroundColor: Colors.surfaceDim,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderColor: 'rgba(255, 255, 255, 0.05)',
-    borderWidth: 1,
+    gap: 4,
   },
   exerciseName: {
-    ...Typography.labelMd,
+    fontSize: 22,
     color: '#ffffff',
-    fontWeight: '600',
+    fontWeight: '800',
   },
-  exerciseCategory: {
-    ...Typography.labelSm,
-    color: Colors.textSecondary,
-    fontSize: 10,
-  },
-  badgeContainer: {
+  historyRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: 4,
-    marginTop: 4,
-    flexWrap: 'wrap',
   },
-  badge: {
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
-  },
-  badgeText: {
-    color: Colors.textSecondary,
-    fontSize: 9,
+  historyText: {
+    color: '#888',
+    fontSize: 12,
     fontWeight: '500',
-    textTransform: 'uppercase',
   },
   exerciseActions: {
     flexDirection: 'row',
     gap: Spacing.xs,
   },
-  calcBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: Rounded.default,
-    backgroundColor: Colors.surfaceDim,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  deleteExBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: Rounded.default,
-    backgroundColor: Colors.surfaceDim,
-    alignItems: 'center',
-    justifyContent: 'center',
+  moreBtn: {
+    padding: 4,
   },
   setRowHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingBottom: 4,
-    borderBottomColor: 'rgba(255,255,255,0.05)',
-    borderBottomWidth: 1,
+    paddingBottom: 8,
     marginBottom: Spacing.xs,
   },
   setHeaderText: {
-    ...Typography.labelSm,
-    color: Colors.textSecondary,
-    fontSize: 10,
-    textTransform: 'uppercase',
+    color: '#888',
+    fontSize: 12,
+    fontWeight: '600',
   },
   setRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: 48,
-    borderBottomColor: 'rgba(255,255,255,0.03)',
-    borderBottomWidth: 1,
+    height: 52,
     gap: Spacing.xs,
   },
   setRowCompleted: {
-    opacity: 0.6,
+    opacity: 0.8,
   },
   setIndexBtn: {
     width: 32,
-    height: 28,
-    borderRadius: Rounded.sm,
-    backgroundColor: '#2A2A2A',
+    height: 32,
     alignItems: 'center',
     justifyContent: 'center',
   },
   setWarmupBadge: {
-    backgroundColor: 'rgba(202, 243, 0, 0.1)',
+    backgroundColor: 'transparent',
   },
   setIndexText: {
-    ...Typography.labelSm,
-    color: Colors.text,
-    fontWeight: '700',
+    fontSize: 16,
+    color: Colors.primary,
+    fontWeight: '800',
+  },
+  setIndexInactive: {
+    color: '#555555',
   },
   setWarmupText: {
     color: Colors.primary,
   },
-  setInput: {
-    backgroundColor: 'rgba(255,255,255,0.02)',
-    borderColor: 'rgba(255,255,255,0.05)',
-    borderWidth: 1,
-    borderRadius: Rounded.sm,
+  inputWrapper: {
+    flex: 1,
     height: 40,
-    paddingVertical: 0,
-    paddingHorizontal: Spacing.xs,
-    color: Colors.text,
+  },
+  setInput: {
+    backgroundColor: '#121212',
+    borderRadius: 6,
+    flex: 1,
+    color: '#ffffff',
     textAlign: 'center',
-    ...Typography.bodyLg,
-    fontWeight: '600',
+    fontSize: 18,
+    fontWeight: '700',
   },
   setActionRow: {
     width: 50,
-    alignItems: 'flex-end',
-    justifyContent: 'center',
-  },
-  checkCircle: {
-    width: 24,
-    height: 24,
-    borderRadius: Rounded.full,
-    borderWidth: 1.5,
-    borderColor: Colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'transparent',
   },
-  checkCircleChecked: {
+  checkSquare: {
+    width: 24,
+    height: 24,
+    borderRadius: 4,
+    borderWidth: 1.5,
+    borderColor: '#555555',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#121212',
+  },
+  checkSquareChecked: {
+    backgroundColor: '#3a82f6',
+    borderColor: '#3a82f6',
+  },
+  restTimerWrapper: {
+    marginVertical: Spacing.sm,
+    backgroundColor: '#121212',
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: Colors.primary,
+    overflow: 'hidden',
+    shadowColor: Colors.primary,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.3,
+    shadowRadius: 10,
+    elevation: 5,
+  },
+  restTimerBox: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+  },
+  restTimerLeft: {
+    gap: 0,
+  },
+  restTimerLabel: {
+    color: Colors.primary,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1,
+  },
+  restTimerTime: {
+    color: Colors.primary,
+    fontSize: 32,
+    fontWeight: '900',
+    marginTop: -4,
+  },
+  restTimerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  restAddBtn: {
+    backgroundColor: '#2A2A2A',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: Rounded.full,
+  },
+  restAddBtnText: {
+    color: '#ffffff',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  restSkipBtn: {
+    backgroundColor: Colors.primary,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: Rounded.full,
+  },
+  restSkipBtnText: {
+    color: '#000000',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  restProgressTrack: {
+    height: 4,
+    backgroundColor: '#2A2A2A',
+    width: '100%',
+  },
+  restBarProgress: {
+    height: '100%',
     backgroundColor: Colors.primary,
   },
   addSetBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    height: 36,
-    backgroundColor: 'rgba(255,255,255,0.03)',
-    borderRadius: Rounded.default,
-    marginTop: Spacing.sm,
-    gap: 4,
+    height: 44,
+    borderWidth: 1.5,
+    borderColor: '#333333',
+    borderStyle: 'dashed',
+    borderRadius: 8,
+    marginTop: Spacing.md,
+    gap: 8,
   },
   addSetText: {
-    ...Typography.labelSm,
-    color: Colors.primary,
+    fontSize: 14,
+    color: '#888888',
     fontWeight: '600',
   },
-  mainAddExBtn: {
-    marginTop: Spacing.xs,
+  fabBtn: {
+    position: 'absolute',
+    bottom: 24,
+    right: 24,
+    backgroundColor: Colors.primary,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: Rounded.full,
+    gap: 8,
+    shadowColor: Colors.primary,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 10,
+    elevation: 8,
+  },
+  fabText: {
+    color: '#000000',
+    fontSize: 14,
+    fontWeight: '700',
   },
   modalSafeArea: {
     flex: 1,
@@ -721,6 +796,36 @@ const styles = StyleSheet.create({
   modalExCat: {
     ...Typography.labelSm,
     color: Colors.textSecondary,
+  },
+  iconBg: {
+    width: 36,
+    height: 36,
+    borderRadius: Rounded.full,
+    backgroundColor: Colors.surfaceDim,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderColor: 'rgba(255, 255, 255, 0.05)',
+    borderWidth: 1,
+  },
+  badgeContainer: {
+    flexDirection: 'row',
+    gap: 4,
+    marginTop: 4,
+    flexWrap: 'wrap',
+  },
+  badge: {
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  badgeText: {
+    color: Colors.textSecondary,
+    fontSize: 9,
+    fontWeight: '500',
+    textTransform: 'uppercase',
   },
   overlayBg: {
     ...StyleSheet.absoluteFill,
@@ -796,33 +901,5 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
     width: '100%',
     marginTop: Spacing.xs,
-  },
-  restBarContainer: {
-    height: 36,
-    backgroundColor: 'rgba(58, 161, 255, 0.15)', // Light blue background
-    borderRadius: Rounded.sm,
-    marginVertical: Spacing.xs,
-    overflow: 'hidden',
-    position: 'relative',
-    justifyContent: 'center',
-    borderColor: 'rgba(58, 161, 255, 0.4)',
-    borderWidth: 1,
-  },
-  restBarProgress: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(58, 161, 255, 0.8)', // Solid blue
-  },
-  restBarContent: {
-    ...StyleSheet.absoluteFill,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  restBarText: {
-    ...Typography.labelMd,
-    color: '#ffffff',
-    fontWeight: 'bold',
   },
 });

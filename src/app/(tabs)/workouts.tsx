@@ -4,7 +4,8 @@ import {
   Text, 
   View, 
   FlatList, 
-  TouchableOpacity
+  TouchableOpacity,
+  Alert
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -26,6 +27,7 @@ interface TemplateItem {
 export default function WorkoutTemplates() {
   const router = useRouter();
   const startWorkout = useStore(state => state.startWorkout);
+  const activeSession = useStore(state => state.activeSession);
   
   const [search, setSearch] = useState('');
   const [templates, setTemplates] = useState<TemplateItem[]>([]);
@@ -38,6 +40,17 @@ export default function WorkoutTemplates() {
   }, []);
 
   const handleStartTemplate = (name: string, templateId: number | null) => {
+    if (activeSession) {
+      Alert.alert(
+        "Workout in Progress",
+        "You already have a workout running. Please finish or cancel it before starting a new one.",
+        [
+          { text: "Cancel", style: "cancel" },
+          { text: "Resume Workout", onPress: () => router.push('/active-session') }
+        ]
+      );
+      return;
+    }
     startWorkout(name, templateId);
     router.push('/active-session');
   };

@@ -63,6 +63,10 @@ Uses **Expo Router** file-based routing.
 - **Kinetic Noir Aesthetic:** The UI heavily utilizes glassmorphism (`GlassCard.tsx`), neon accents, and OLED-optimized dark backgrounds.
 - **Active Session Flow:** `active-session.tsx` reads from the Zustand store to render the current exercises and sets. Checking off a set updates the store and triggers a local rest timer countdown. Completing the session flushes the data to SQLite via `store.finishWorkout` and navigates to `completion.tsx`.
 
+### Core Technical Principles
+- **Responsive Flexbox Structures:** Complex UI components (e.g., the calendar grid) strictly utilize percentage-based flexbox layouts and dynamic text scaling (`adjustsFontSizeToFit`), completely decoupling the UI from brittle pixel-based calculations. Cross-platform text padding discrepancies are neutralized using `includeFontPadding: false`.
+- **Timezone-Safe Data Processing:** Date extraction and parsing strictly avoid UTC offset drift (e.g., avoiding `.toISOString()`) in favor of custom local-string parsers. This guarantees that local workout timestamps remain mapped to the correct calendar day regardless of the user's geographic timezone or daylight savings shifts.
+
 ### Advanced Dashboard & Analytics
 The dashboard features an advanced calendar UI (`WorkoutQualityDashboard.tsx`) that reads directly from SQLite via Zustand. 
 - It maps the user's `scheduled_workout_days` against completed sessions to dynamically flag days as "Rest", "Completed", or "Missed". 

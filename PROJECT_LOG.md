@@ -56,3 +56,28 @@ Building a local-first, premium fitness tracking application for Android, utiliz
 - **Strict Structural DayCell Layout**: Completely decoupled the calendar cell alignment from typography. Implemented a rigid structural flex layout using hidden `dateBlock` (`height: '60%'`) and `monthBlock` (`height: '40%'`) containers to enforce mathematically perfect vertical stacking.
 - **Cross-Platform Text Safety**: Added `includeFontPadding: false` to disable Android's native vertical font padding, ensuring 1:1 pixel-perfect text alignment across iOS and Android. Implemented dynamic font shrinking (`adjustsFontSizeToFit`) to guarantee full month strings never overflow or touch the cell borders.
 - **ADB Debugging**: Troubleshooted an Android Emulator `Broken pipe (32)` crash caused by an unresponsive Android Package Manager, resolving it by instructing a cold boot of the Virtual Device.
+
+### Session 9: Active Session UI Redesign & Architecture Updates
+- **Architecture Documentation**: Updated `architecture.md` to establish and document core technical principles, specifically the strict usage of responsive structural flexbox layouts and custom timezone-safe data processing.
+- **Active Session UI Overhaul**: Completely redesigned `active-session.tsx` to match the new premium design mockup.
+  - **Header & FAB**: Replaced the top header's "Cancel" and "Finish" texts with a back arrow and a solid neon green pill button. Replaced the standard inline "Add Exercise" button with a sticky Floating Action Button (FAB) locked to the bottom right.
+  - **Exercise Cards**: Darkened the exercise cards and inputs. Simplified card headers to remove excess badges and implemented a "History" data placeholder.
+  - **Set Tracking**: Replaced the circular checkboxes with sleek square toggles (blue when completed, grey outline when empty). Active/Warmup set indexes are now highlighted in neon yellow.
+  - **Inline Rest Timer**: Built an advanced inline rest timer that perfectly injects between sets when a user completes a set. Features include a glowing neon green border, huge stacked `RESTING` text, a thin bottom-anchored animated progress bar, and interactive `+ 30s` (grey) and `Skip` (neon green) pill buttons. Fixed subsequent TypeScript compilation errors caused by orphaned modal styling dependencies.
+
+### Session 10: Background Persistence & Session Safety
+- **Background Timer Drift Fix**: Completely eradicated iOS/Android background interval throttling in `store.ts`. Migrated the elapsed timer engine from a simplistic `+1` tick to an absolute system clock calculation (`Date.now() - startTime`), guaranteeing the workout timer remains perfectly accurate even if the app is suspended for hours.
+- **Resumable Dashboards & Minimization**: Safely decoupled the top-left navigation back arrow from the destructive `cancelWorkout()` function, allowing users to "minimize" their active workout to the home screen. Dynamically updated the Home Dashboard FAB to intercept `activeSession` state, transforming from "Start Workout" to "Resume Workout" to instantly route users back to their running session.
+- **Intentional Cancellations**: Migrated the destructive workout cancellation function into a deliberately guarded state. Added a red, explicit "Cancel Workout" button strictly inside the "Finish" intensity modal to prevent accidental data loss.
+- **Single Active Session Lock-down**: Implemented global guardrails across the app to prevent users from starting overlapping workouts while a session is running in the background. Intercepted the "Start" actions on Templates (`workouts.tsx`), the Smart Workout Builder launch banner (`home.tsx`), and the Smart Workout output screen (`generated-workout.tsx`) with native popup alerts (`Alert.alert`) that block the action and prompt the user to instantly "Resume Workout" instead.
+
+### Session 11: Native Android Step Tracking Engine
+- **Database Schema Expansion**: Added `DailySteps`, `StepEvents`, and `MovementSessions` to the local SQLite database.
+- **Expo Native Module**: Scaffolded a custom local Expo module (`fitconnect-step-tracker`) written in Kotlin to operate independently of the Javascript UI thread.
+- **Background Foreground Service**: Implemented `StepTrackingService.kt` to run a continuous Android Foreground Service, alongside `BootReceiver.kt` for auto-restarting the tracker on device boot.
+- **Sensor Fusion & Anti-Cheat**: Built a `SensorFusionEngine.kt` that listens to `TYPE_STEP_COUNTER` and `TYPE_ACCELEROMETER`, utilizing vector magnitude analysis to detect shaking and reject false steps. Added dynamic cadence calculation to determine stride length and estimate calorie burn.
+- **Direct SQLite Access**: Programmed the native Kotlin engine to bypass React Native and write data directly into the `.db` file using native JDBC connections, resulting in massive battery savings.
+- **UI & Frontend Integration**: 
+  - Exposed JS bindings with a graceful fallback for Expo Go to prevent development crashes.
+  - Linked the `home.tsx` progress ring widget and the `footsteps.tsx` detailed dashboard to fetch and render live background SQLite data via the global `store.ts`.
+  - Added a live "calories burned" indicator to the Home widget.

@@ -30,6 +30,11 @@ export function initDatabase() {
     db.execSync(`ALTER TABLE User ADD COLUMN scheduled_workout_days TEXT DEFAULT '1,3,5';`);
   } catch (e) {}
 
+  // Patch: Add daily_step_goal to UserStats for Stride/Calorie calculation
+  try {
+    db.execSync(`ALTER TABLE UserStats ADD COLUMN daily_step_goal INTEGER DEFAULT 10000;`);
+  } catch (e) {}
+
   // 1. Create Core Tables
   db.execSync(`
     CREATE TABLE IF NOT EXISTS User (
@@ -126,6 +131,35 @@ export function initDatabase() {
       achieved_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY (user_id) REFERENCES User(id) ON DELETE CASCADE,
       FOREIGN KEY (exercise_id) REFERENCES Exercise(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS DailySteps (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      date TEXT NOT NULL UNIQUE,
+      steps INTEGER DEFAULT 0,
+      distance REAL DEFAULT 0.0,
+      calories REAL DEFAULT 0.0,
+      active_minutes INTEGER DEFAULT 0,
+      goal_completion REAL DEFAULT 0.0
+    );
+
+    CREATE TABLE IF NOT EXISTS StepEvents (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
+      confidence INTEGER DEFAULT 0,
+      sensor_source TEXT,
+      activity_type TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS MovementSessions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      start_time DATETIME NOT NULL,
+      end_time DATETIME,
+      steps INTEGER DEFAULT 0,
+      distance REAL DEFAULT 0.0,
+      calories REAL DEFAULT 0.0,
+      avg_cadence INTEGER DEFAULT 0,
+      avg_speed REAL DEFAULT 0.0
     );
   `);
 

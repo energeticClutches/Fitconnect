@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { getDatabase, initDatabase } from '../database/database';
 import { toDatabaseWeight } from '../utils/unitConversion';
+import StepTracker from '../../modules/fitconnect-step-tracker';
 
 export interface UserProfile {
   id: number;
@@ -95,6 +96,9 @@ interface FitConnectStore {
   getExercises: () => any[];
   addCustomExercise: (name: string, category: string) => void;
   getPersonalRecords: () => any[];
+
+  // Step Tracking
+  getDailyStepMetrics: () => any;
 }
 
 export const useStore = create<FitConnectStore>((set, get) => ({
@@ -108,6 +112,14 @@ export const useStore = create<FitConnectStore>((set, get) => ({
 
   bootstrap: () => {
     initDatabase();
+    
+    // Start Native Step Tracking Engine
+    try {
+      StepTracker.startTracking();
+    } catch (e) {
+      console.log('Native step tracker not available in this environment.');
+    }
+
     const db = getDatabase();
     
     // Check if user exists
@@ -249,7 +261,11 @@ export const useStore = create<FitConnectStore>((set, get) => ({
     }
 
     const intervalId = setInterval(() => {
-      set(state => ({ elapsedSeconds: state.elapsedSeconds + 1 }));
+      set(state => {
+        if (!state.activeSession) return state;
+        const now = Date.now();
+        return { elapsedSeconds: Math.floor((now - state.activeSession.startTime) / 1000) };
+      });
     }, 1000);
 
     set({
@@ -293,7 +309,11 @@ export const useStore = create<FitConnectStore>((set, get) => ({
     });
 
     const intervalId = setInterval(() => {
-      set(state => ({ elapsedSeconds: state.elapsedSeconds + 1 }));
+      set(state => {
+        if (!state.activeSession) return state;
+        const now = Date.now();
+        return { elapsedSeconds: Math.floor((now - state.activeSession.startTime) / 1000) };
+      });
     }, 1000);
 
     set({
@@ -849,5 +869,37 @@ export const useStore = create<FitConnectStore>((set, get) => ({
         [templateId, ex.exercise_id, ex.order_index]
       );
     });
+  },
+
+  getDailyStepMetrics: () => {
+    const db = getDatabase();
+    const user = get().user;
+    const defaultMetrics = { steps: 0, distance: 0, calories: 0, active_minutes: 0, daily_step_goal: 10000 };
+    
+    if (!user) return defaultMetrics;
+
+    // Fetch daily goal from UserStats
+    let stepGoal = 10000;
+    try {
+      const stats = db.getFirstSync<any>('SELECT daily_step_goal FROM UserStats WHERE user_id = ? ORDER BY logged_at DESC LIMIT 1;', [user.id]);
+      if (stats && stats.daily_step_goal) {
+        stepGoal = stats.daily_step_goal;
+      }
+    } catch(e) {}
+
+    // Fetch today's steps
+    try {
+      const today = new Date().toISOString().split('T')[0];
+      const metrics = db.getFirstSync<any>('SELECT steps, distance, calories, active_minutes FROM DailySteps WHERE date = ?;', [today]);
+      
+      if (metrics) {
+        return {
+          ...metrics,
+          daily_step_goal: stepGoal
+        };
+      }
+    } catch (e) {}
+
+    return { ...defaultMetrics, daily_step_goal: stepGoal };
   }
 }));
