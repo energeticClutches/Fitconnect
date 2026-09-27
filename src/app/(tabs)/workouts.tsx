@@ -1,18 +1,12 @@
-import React, { useEffect, useState } from 'react';
-import { 
-  StyleSheet, 
-  Text, 
-  View, 
-  FlatList, 
-  TouchableOpacity,
-  Alert
-} from 'react-native';
+import React, { useCallback, useState } from 'react';
+import { EmptyState, Reveal, Touchable, useActiveSessionGuard } from '../../shared';
+import { StyleSheet, Text, View, FlatList } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import { MaterialIcons } from '@expo/vector-icons';
 import { getDatabase } from '../../database/database';
 import { useStore } from '../../core/store';
-import { Colors, Rounded, Typography, Spacing } from '../../constants/theme';
+import { Colors, Rounded, Typography, Spacing, Overlay } from '../../constants/theme';
 import { GlassCard } from '../../shared/GlassCard';
 import { Input } from '../../shared/Input';
 
@@ -27,38 +21,34 @@ interface TemplateItem {
 export default function WorkoutTemplates() {
   const router = useRouter();
   const startWorkout = useStore(state => state.startWorkout);
-  const activeSession = useStore(state => state.activeSession);
+  const { guard, sheet } = useActiveSessionGuard();
   
   const [search, setSearch] = useState('');
   const [templates, setTemplates] = useState<TemplateItem[]>([]);
+  const [now, setNow] = useState(() => Date.now());
 
-  useEffect(() => {
-    // Fetch templates from SQLite
-    const db = getDatabase();
-    const rows = db.getAllSync<TemplateItem>('SELECT * FROM WorkoutTemplate ORDER BY id ASC;');
-    setTemplates(rows);
-  }, []);
+  // Reload on focus rather than once on mount: this is a tab screen that stays
+  // mounted, so templates saved from the Smart Builder or from a finished session
+  // never appeared until the app was restarted.
+  useFocusEffect(
+    useCallback(() => {
+      const db = getDatabase();
+      setTemplates(db.getAllSync<TemplateItem>('SELECT * FROM WorkoutTemplate ORDER BY id ASC;'));
+      setNow(Date.now());
+    }, [])
+  );
 
   const handleStartTemplate = (name: string, templateId: number | null) => {
-    if (activeSession) {
-      Alert.alert(
-        "Workout in Progress",
-        "You already have a workout running. Please finish or cancel it before starting a new one.",
-        [
-          { text: "Cancel", style: "cancel" },
-          { text: "Resume Workout", onPress: () => router.push('/active-session') }
-        ]
-      );
-      return;
-    }
-    startWorkout(name, templateId);
-    router.push('/active-session');
+    guard(() => {
+      startWorkout(name, templateId);
+      router.push('/active-session');
+    });
   };
 
   const getRelativeTimeString = (isoString: string | null) => {
     if (!isoString) return 'Never performed';
     const date = new Date(isoString);
-    const diffMs = Date.now() - date.getTime();
+    const diffMs = now - date.getTime();
     const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
     
     if (diffDays === 0) return 'Last performed: Today';
@@ -67,9 +57,11 @@ export default function WorkoutTemplates() {
     return `Last performed: ${date.toLocaleDateString()}`;
   };
 
-  const filteredTemplates = templates.filter(t => 
-    t.name.toLowerCase().includes(search.toLowerCase()) ||
-    t.description.toLowerCase().includes(search.toLowerCase())
+  // description is nullable in the schema (and null for templates saved from a
+  // generated workout with no description), so guard before lowercasing.
+  const filteredTemplates = templates.filter(t =>
+    (t.name || '').toLowerCase().includes(search.toLowerCase()) ||
+    (t.description || '').toLowerCase().includes(search.toLowerCase())
   );
 
   return (
@@ -99,9 +91,8 @@ export default function WorkoutTemplates() {
         showsVerticalScrollIndicator={false}
         ListHeaderComponent={
           /* Empty Workout Card */
-          <TouchableOpacity 
+          <Touchable 
             onPress={() => handleStartTemplate('Empty Workout', null)}
-            activeOpacity={0.9}
             style={styles.emptyCardContainer}
           >
             <GlassCard style={styles.templateCard} glow>
@@ -114,21 +105,20 @@ export default function WorkoutTemplates() {
                   <Text style={styles.templateMeta}>Start from scratch</Text>
                 </View>
               </View>
-              <TouchableOpacity 
+              <Touchable 
                 style={styles.cardStartBtn}
                 onPress={() => handleStartTemplate('Empty Workout', null)}
-                activeOpacity={0.8}
               >
                 <MaterialIcons name="play-arrow" size={16} color={Colors.textFixedDark} />
                 <Text style={styles.startBtnText}>Start</Text>
-              </TouchableOpacity>
+              </Touchable>
             </GlassCard>
-          </TouchableOpacity>
+          </Touchable>
         }
-        renderItem={({ item }) => (
-          <TouchableOpacity 
+        renderItem={({ item, index }) => (
+          <Reveal index={index}>
+          <Touchable 
             onPress={() => handleStartTemplate(item.name, item.id)}
-            activeOpacity={0.9}
             style={styles.itemWrapper}
           >
             <GlassCard style={styles.templateCard}>
@@ -149,17 +139,34 @@ export default function WorkoutTemplates() {
                   <Text style={styles.templateMeta}>{getRelativeTimeString(item.last_performed_at)}</Text>
                 </View>
               </View>
-              <TouchableOpacity 
+              <Touchable 
                 style={styles.ghostStartBtn}
                 onPress={() => handleStartTemplate(item.name, item.id)}
-                activeOpacity={0.8}
               >
-                <MaterialIcons name="play-arrow" size={20} color="#ffffff" />
-              </TouchableOpacity>
+                <MaterialIcons name="play-arrow" size={20} color={Colors.text} />
+              </Touchable>
             </GlassCard>
-          </TouchableOpacity>
+          </Touchable>
+          </Reveal>
         )}
+        ListEmptyComponent={
+          search.trim() ? (
+            <EmptyState
+              icon="search-off"
+              title="No templates match"
+              body={`Nothing here is called "${search.trim()}". Try a different name, or start an empty workout above.`}
+            />
+          ) : (
+            <EmptyState
+              icon="playlist-add"
+              title="No saved templates"
+              body="Finish a workout and save it as a template, or build one with the smart builder, and it will appear here."
+            />
+          )
+        }
       />
+
+      {sheet}
     </SafeAreaView>
   );
 }
@@ -167,7 +174,7 @@ export default function WorkoutTemplates() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#000000',
+    backgroundColor: Colors.background,
   },
   header: {
     paddingHorizontal: Spacing.marginMobile,
@@ -176,7 +183,7 @@ const styles = StyleSheet.create({
   },
   title: {
     ...Typography.headlineMd,
-    color: '#ffffff',
+    color: Colors.text,
     fontWeight: '700',
   },
   subtitle: {
@@ -221,7 +228,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surfaceDim,
     alignItems: 'center',
     justifyContent: 'center',
-    borderColor: 'rgba(255, 255, 255, 0.05)',
+    borderColor: Overlay.fill,
     borderWidth: 1,
   },
   cardMetaContainer: {
@@ -229,7 +236,7 @@ const styles = StyleSheet.create({
   },
   templateName: {
     ...Typography.labelMd,
-    color: '#ffffff',
+    color: Colors.text,
     fontWeight: '600',
   },
   templateMeta: {
@@ -256,7 +263,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: Rounded.full,
-    borderColor: '#1E1E1E',
+    borderColor: Colors.surface,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',

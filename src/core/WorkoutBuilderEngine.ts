@@ -1,4 +1,7 @@
 import { getDatabase } from '../database/database';
+import { movementPatternOf } from './movementPattern';
+import { isAtOrBelowLevel } from './experienceLevel';
+import { matchesEquipment } from './equipmentFilter';
 
 export type ExperienceLevel = 'Beginner' | 'Intermediate' | 'Advanced' | 'Expert';
 export type IntensityLevel = 'Light' | 'Moderate' | 'High' | 'Extreme';
@@ -40,9 +43,7 @@ export const BODY_PARTS = [
   { name: 'Full Body', muscles: ['Full Body'] },
 ];
 
-export const EQUIPMENT_OPTIONS = [
-  'Full Gym', 'Bodyweight', 'Dumbbell', 'Barbell', 'Machine', 'Cable', 'Bands', 'Kettlebell', 'Olympic'
-];
+export { EQUIPMENT_OPTIONS } from './equipmentFilter';
 
 export class WorkoutBuilderEngine {
   private static getDurationExerciseCount(minutes: number): number {
@@ -87,35 +88,50 @@ export class WorkoutBuilderEngine {
     `);
 
     // 2. Filter by Equipment
-    let filtered = allExercises;
-    if (!config.equipment.includes('Full Gym')) {
-      filtered = filtered.filter(ex => 
-        config.equipment.includes(ex.equipment) || ex.equipment === 'Bodyweight' || ex.equipment === 'Other'
-      );
-    }
+    //
+    // Bodyweight stays unconditional: it needs no kit, and keeping it in guarantees
+    // the pool is never empty whatever the user selected. 'Other' used to be
+    // unconditional too, which was wrong -- it covers Atlas Stones, Tire Flips, Yoke
+    // Walks and Log Presses, so a bodyweight-only user was being handed strongman
+    // implements they have no access to. It is now opt-in like any other category.
+    let filtered = allExercises.filter(ex => matchesEquipment(ex.equipment, config.equipment));
 
     // 3. Filter by Muscle Focus
     // If Full Body is selected, we include all. Otherwise match muscle focus.
     if (config.bodyPart !== 'Full Body' && config.muscleFocus.length > 0) {
       filtered = filtered.filter(ex => {
-        return config.muscleFocus.some(focus => 
-          ex.primary_muscle.includes(focus) || ex.secondary_muscle.includes(focus) || ex.category.includes(focus)
+        const primary = ex.primary_muscle || '';
+        const secondary = ex.secondary_muscle || '';
+        const category = ex.category || '';
+        return config.muscleFocus.some(focus =>
+          primary.includes(focus) || secondary.includes(focus) || category.includes(focus)
         );
       });
     }
 
-    // 4. Group by Compound / Isolation
-    const compounds = filtered.filter(ex => ex.compound_isolation === 'Compound');
-    const isolations = filtered.filter(ex => ex.compound_isolation === 'Isolation');
-
-    // 5. Build workout prioritizing compounds
+    // 4. Prefer exercises at or below the user's stated experience level.
+    //
+    // The catalog carries a `level` per exercise and the builder asks the user for
+    // theirs, but selection previously ignored it entirely -- so a Beginner could be
+    // handed Rack Pulls and Pendlay Rows, and the result was still labelled
+    // "Beginner ... Workout". This is a preference rather than a hard filter: if
+    // there are not enough movements at or below their level to fill the session,
+    // harder ones are still used rather than returning a short workout.
     const targetCount = this.getDurationExerciseCount(config.durationMinutes);
+
+    const withinLevel = filtered.filter(ex => isAtOrBelowLevel(ex.level, config.experience));
+    const pool = withinLevel.length >= targetCount ? withinLevel : filtered;
+
+    // 5. Group by Compound / Isolation
+    const compounds = pool.filter(ex => ex.compound_isolation === 'Compound');
+    const isolations = pool.filter(ex => ex.compound_isolation === 'Isolation');
+
+    // 6. Build workout prioritizing compounds
     const selectedExercises: any[] = [];
     const usedMovementPatterns = new Set<string>();
 
     const addExercise = (ex: any) => {
-      // Basic movement pattern heuristic (first word of exercise usually indicates base movement)
-      const pattern = ex.name.split(' ')[0].toLowerCase();
+      const pattern = movementPatternOf(ex.name);
       if (!usedMovementPatterns.has(pattern)) {
         selectedExercises.push(ex);
         usedMovementPatterns.add(pattern);
@@ -124,8 +140,15 @@ export class WorkoutBuilderEngine {
       return false;
     };
 
-    // Shuffle helper
-    const shuffle = (array: any[]) => array.sort(() => Math.random() - 0.5);
+    // Fisher-Yates. `sort(() => Math.random() - 0.5)` is an inconsistent comparator:
+    // it biases the result and is formally undefined behaviour.
+    const shuffle = (array: any[]) => {
+      for (let i = array.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [array[i], array[j]] = [array[j], array[i]];
+      }
+      return array;
+    };
 
     // Pick Compounds (up to 60% of workout)
     const compoundTarget = Math.ceil(targetCount * 0.6);
@@ -144,7 +167,7 @@ export class WorkoutBuilderEngine {
 
     // If still missing (due to pattern filtering), just add anything
     if (selectedExercises.length < targetCount) {
-      for (const ex of shuffle([...filtered])) {
+      for (const ex of shuffle([...pool])) {
         if (selectedExercises.length >= targetCount) break;
         if (!selectedExercises.find(s => s.id === ex.id)) {
           selectedExercises.push(ex);

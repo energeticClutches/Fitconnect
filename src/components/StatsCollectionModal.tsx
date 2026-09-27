@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Modal, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
-import { Colors, Rounded, Typography, Spacing } from '../constants/theme';
+import { Touchable } from '../shared';
+import { View, Text, StyleSheet, Modal, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
+import { Colors, Rounded, Typography, Spacing, Overlay } from '../constants/theme';
 import { Input } from '../shared/Input';
 import { Button } from '../shared/Button';
 import { GlassCard } from '../shared/GlassCard';
 import { useStore } from '../core/store';
+import { cmToFeetInches } from '../core/heightConversion';
 
 interface Props {
   visible: boolean;
@@ -24,23 +26,27 @@ export function StatsCollectionModal({ visible, onComplete, isDismissable = fals
   const [weight, setWeight] = useState(latestStats?.weight ? (latestStats.weight * 2.20462).toFixed(1) : ''); // default lbs for UI if no stats, actually let's initialize based on unit
   const [weightUnit, setWeightUnit] = useState<'kgs' | 'lbs'>('lbs');
   
-  // Height state
+  // Height state.
+  //
+  // The imperial fields must be seeded too, not just `heightCm`. This modal opens
+  // on ft/in by default, so a returning user saw their weight pre-filled but the
+  // height boxes empty; saving from that state wrote a height of 0 (the parse
+  // below floors empty inputs), silently wiping a stored measurement that also
+  // feeds stride length in the native step calculation.
+  const storedImperial = cmToFeetInches(latestStats?.height ?? 0);
+  const hasStoredHeight = (latestStats?.height ?? 0) > 0;
+
   const [heightCm, setHeightCm] = useState(latestStats?.height?.toString() || '');
-  const [heightFt, setHeightFt] = useState('');
-  const [heightIn, setHeightIn] = useState('');
+  const [heightFt, setHeightFt] = useState(hasStoredHeight ? String(storedImperial.feet) : '');
+  const [heightIn, setHeightIn] = useState(hasStoredHeight ? String(storedImperial.inches) : '');
   const [heightUnit, setHeightUnit] = useState<'cm' | 'ft'>('ft');
   
   const [experience, setExperience] = useState(latestStats?.experience || 'Beginner');
 
-  // If user already has stats, initialize properly
-  React.useEffect(() => {
-    if (latestStats && visible) {
-      setAge(latestStats.age.toString());
-      setExperience(latestStats.experience);
-      // Determine what to show. By default, let's keep it simple and just show raw kg/cm if they had it, but we don't know their preference for this modal yet.
-      // We'll reset it to empty if it's the very first time.
-    }
-  }, [latestStats, visible]);
+  // No prop->state sync effect here: the useState initialisers above already seed
+  // from latestStats. Callers pass a `key` derived from the latest stats entry, so a
+  // new reading remounts this component and re-runs those initialisers, which is the
+  // supported way to reset state when an input changes.
 
   const handleSubmit = () => {
     const ageNum = parseInt(age, 10);
@@ -81,7 +87,7 @@ export function StatsCollectionModal({ visible, onComplete, isDismissable = fals
             <GlassCard glow style={styles.card}>
               <View style={styles.header}>
                 <Text style={styles.title}>Update Your Profile</Text>
-                <Text style={styles.subtitle}>Let's calibrate the engine to your current stats.</Text>
+                <Text style={styles.subtitle}>Let&apos;s calibrate the engine to your current stats.</Text>
               </View>
 
               <View style={styles.formSection}>
@@ -107,18 +113,18 @@ export function StatsCollectionModal({ visible, onComplete, isDismissable = fals
                   <View style={styles.flex1}>
                     <Text style={styles.label}>Unit</Text>
                     <View style={styles.toggleContainer}>
-                      <TouchableOpacity 
+                      <Touchable 
                         style={[styles.toggleBtn, weightUnit === 'lbs' && styles.toggleBtnActive]}
                         onPress={() => setWeightUnit('lbs')}
                       >
                         <Text style={[styles.toggleText, weightUnit === 'lbs' && styles.toggleTextActive]}>lbs</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity 
+                      </Touchable>
+                      <Touchable 
                         style={[styles.toggleBtn, weightUnit === 'kgs' && styles.toggleBtnActive]}
                         onPress={() => setWeightUnit('kgs')}
                       >
                         <Text style={[styles.toggleText, weightUnit === 'kgs' && styles.toggleTextActive]}>kg</Text>
-                      </TouchableOpacity>
+                      </Touchable>
                     </View>
                   </View>
                 </View>
@@ -158,18 +164,18 @@ export function StatsCollectionModal({ visible, onComplete, isDismissable = fals
                   <View style={styles.flex1}>
                     <Text style={styles.label}>Unit</Text>
                     <View style={styles.toggleContainer}>
-                      <TouchableOpacity 
+                      <Touchable 
                         style={[styles.toggleBtn, heightUnit === 'ft' && styles.toggleBtnActive]}
                         onPress={() => setHeightUnit('ft')}
                       >
                         <Text style={[styles.toggleText, heightUnit === 'ft' && styles.toggleTextActive]}>ft/in</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity 
+                      </Touchable>
+                      <Touchable 
                         style={[styles.toggleBtn, heightUnit === 'cm' && styles.toggleBtnActive]}
                         onPress={() => setHeightUnit('cm')}
                       >
                         <Text style={[styles.toggleText, heightUnit === 'cm' && styles.toggleTextActive]}>cm</Text>
-                      </TouchableOpacity>
+                      </Touchable>
                     </View>
                   </View>
                 </View>
@@ -179,16 +185,15 @@ export function StatsCollectionModal({ visible, onComplete, isDismissable = fals
                   <Text style={styles.label}>Gym Experience</Text>
                   <View style={styles.expGrid}>
                     {EXPERIENCE_LEVELS.map(level => (
-                      <TouchableOpacity
+                      <Touchable
                         key={level}
                         style={[styles.expBtn, experience === level && styles.expBtnActive]}
                         onPress={() => setExperience(level)}
-                        activeOpacity={0.7}
                       >
                         <Text style={[styles.expBtnText, experience === level && styles.expBtnTextActive]}>
                           {level}
                         </Text>
-                      </TouchableOpacity>
+                      </Touchable>
                     ))}
                   </View>
                 </View>
@@ -202,9 +207,9 @@ export function StatsCollectionModal({ visible, onComplete, isDismissable = fals
               />
               
               {isDismissable && (
-                <TouchableOpacity style={styles.cancelBtn} onPress={onComplete}>
+                <Touchable style={styles.cancelBtn} onPress={onComplete}>
                   <Text style={styles.cancelBtnText}>Skip for now</Text>
-                </TouchableOpacity>
+                </Touchable>
               )}
             </GlassCard>
           </ScrollView>
@@ -220,7 +225,7 @@ const styles = StyleSheet.create({
   },
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.85)',
+    backgroundColor: Overlay.scrim,
     justifyContent: 'center',
   },
   scrollContent: {
@@ -270,7 +275,7 @@ const styles = StyleSheet.create({
     borderRadius: Rounded.sm,
     padding: 4,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
+    borderColor: Overlay.fill,
   },
   toggleBtn: {
     flex: 1,
@@ -279,7 +284,7 @@ const styles = StyleSheet.create({
     borderRadius: Rounded.sm,
   },
   toggleBtnActive: {
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: Overlay.fillStrong,
   },
   toggleText: {
     ...Typography.labelSm,
@@ -302,10 +307,10 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surfaceDim,
     borderRadius: Rounded.full,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
+    borderColor: Overlay.fill,
   },
   expBtnActive: {
-    backgroundColor: 'rgba(202, 243, 0, 0.1)',
+    backgroundColor: Overlay.primarySoft,
     borderColor: Colors.primary,
   },
   expBtnText: {

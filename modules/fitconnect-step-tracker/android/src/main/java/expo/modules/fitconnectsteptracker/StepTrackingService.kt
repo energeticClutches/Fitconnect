@@ -4,18 +4,15 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
-import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
-import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 
 class StepTrackingService : Service() {
 
-    private lateinit var sensorEngine: SensorFusionEngine
-    private lateinit var dbHelper: SQLiteHelper
-    private lateinit var wakeLock: PowerManager.WakeLock
+    private var sensorEngine: SensorFusionEngine? = null
+    private var dbHelper: SQLiteHelper? = null
 
     companion object {
         const val CHANNEL_ID = "FitConnectStepChannel"
@@ -24,17 +21,23 @@ class StepTrackingService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        
-        val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
-        wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "FitConnect::StepTrackingWakeLock")
-        wakeLock.acquire()
+
+        // No wake lock is taken here by design. TYPE_STEP_COUNTER is a low-power
+        // hardware sensor that batches events and wakes the CPU to deliver them, so
+        // it keeps counting while the device sleeps. Holding an indefinite
+        // PARTIAL_WAKE_LOCK (as this service previously did) kept the CPU awake for
+        // the entire life of the app and drained the battery for no benefit.
 
         createNotificationChannel()
-        startForeground(NOTIFICATION_ID, createNotification())
+        if (Build.VERSION.SDK_INT >= 34) { // Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+            startForeground(NOTIFICATION_ID, createNotification(), android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH)
+        } else {
+            startForeground(NOTIFICATION_ID, createNotification())
+        }
 
-        dbHelper = SQLiteHelper(this)
-        sensorEngine = SensorFusionEngine(this, dbHelper)
-        sensorEngine.start()
+        val helper = SQLiteHelper(this)
+        dbHelper = helper
+        sensorEngine = SensorFusionEngine(this, helper).also { it.start() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -44,10 +47,10 @@ class StepTrackingService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
-        sensorEngine.stop()
-        if (wakeLock.isHeld) {
-            wakeLock.release()
-        }
+        sensorEngine?.stop()
+        sensorEngine = null
+        dbHelper?.close()
+        dbHelper = null
     }
 
     override fun onBind(intent: Intent?): IBinder? {

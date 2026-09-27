@@ -1,7 +1,16 @@
 import { create } from 'zustand';
 import { getDatabase, initDatabase } from '../database/database';
-import { toDatabaseWeight } from '../utils/unitConversion';
+import { toDatabaseWeight, toDisplayWeight } from '../utils/unitConversion';
+import { toLocalDateStr, todayLocalStr, parseLocalDateStr, addDaysToDateStr } from '../utils/dateUtils';
+import { buildCalendarGrid, gridBounds } from './calendarLogic';
+import { isNewPersonalRecord } from './personalRecord';
+import { buildWeekStrip, computeStreak, streakMessage, weekProgress } from './streak';
+import type { WeekDay } from './streak';
+
 import StepTracker from '../../modules/fitconnect-step-tracker';
+
+/** A year bounds the streak query regardless of how much history exists. */
+const STREAK_LOOKBACK_DAYS = 365;
 
 export interface UserProfile {
   id: number;
@@ -11,6 +20,7 @@ export interface UserProfile {
   biometricEnabled: boolean;
   pinCode: string | null;
   scheduledWorkoutDays: number[];
+  restTimerSeconds: number;
 }
 
 export interface UserStats {
@@ -51,6 +61,7 @@ export interface ActiveSessionState {
 
 export interface CompletedSessionMetrics {
   sessionId: number;
+  name: string;
   durationSeconds: number;
   totalVolume: number;
   newPrCount: number;
@@ -66,6 +77,8 @@ interface FitConnectStore {
   recentCompletedMetrics: CompletedSessionMetrics | null;
   latestStats: UserStats | null;
   needsStatsUpdate: boolean;
+  /** Rest duration applied between sets, mirrored from the user's profile. */
+  restTimerSeconds: number;
   
   // Actions
   bootstrap: () => void;
@@ -74,6 +87,7 @@ interface FitConnectStore {
   logoutUser: () => void;
   updateUserSettings: (weightUnit: string, biometricEnabled: boolean) => void;
   updateUserSchedule: (days: number[]) => void;
+  updateRestTimer: (seconds: number) => void;
   
   // Workout Actions
   startWorkout: (name: string, templateId?: number | null) => void;
@@ -89,17 +103,128 @@ interface FitConnectStore {
   saveSessionAsTemplate: (sessionId: number, name: string) => void;
   
   // Heatmap & History
-  getHeatmapData: () => number[];
-  getAdvancedCalendarData: (startStr: string, endStr: string) => any;
+  /**
+   * `scheduledDays` is passed in rather than read from the store so that the result
+   * is a pure function of its arguments. Callers memoise this, and with React
+   * Compiler enabled a dependency that is only read *inside* the action is invisible
+   * to the compiler and gets cached away -- which left the calendar showing stale
+   * rest/missed days after the schedule was edited in Settings.
+   */
+  getAdvancedCalendarData: (startStr: string, endStr: string, scheduledDays?: number[]) => any;
+  getStreakData: (scheduledDays?: number[]) => {
+    current: number;
+    longest: number;
+    week: WeekDay[];
+    done: number;
+    target: number;
+    missedThisWeek: number;
+    message: string;
+  } | null;
   getHistory: () => any[];
   getWorkoutDetails: (sessionId: number) => any;
   getExercises: () => any[];
   addCustomExercise: (name: string, category: string) => void;
   getPersonalRecords: () => any[];
+  getLastPerformance: (exerciseId: number) => { weight: number; reps: number[] } | null;
 
   // Step Tracking
   getDailyStepMetrics: () => any;
+  enableStepTracking: () => Promise<boolean>;
+  getStepStreak: () => number;
+  getTodayStepBuckets: () => number[];
+  getStepAchievements: () => { id: string; title: string; threshold: number; unlockedAt: string | null }[];
+  getWeeklyStepProgress: () => { date: string; steps: number; goalMet: boolean }[];
 }
+
+
+
+/**
+ * The user's daily step goal. Extracted so the streak and weekly-progress selectors
+ * do not each call getDailyStepMetrics() -- which runs two further queries -- purely
+ * to read this one value. Footsteps polls those selectors every 15s while visible.
+ */
+const readDailyStepGoal = (userId: number): number => {
+  try {
+    const stats = getDatabase().getFirstSync<any>(
+      'SELECT daily_step_goal FROM UserStats WHERE user_id = ? ORDER BY logged_at DESC LIMIT 1;',
+      [userId]
+    );
+    return stats?.daily_step_goal || 10000;
+  } catch {
+    return 10000;
+  }
+};
+
+/**
+ * Drives `elapsedSeconds` from the absolute start timestamp rather than a counter,
+ * so the reading stays correct across background throttling and app restarts.
+ */
+const startElapsedTimer = (
+  set: (fn: (state: FitConnectStore) => Partial<FitConnectStore>) => void,
+  previousIntervalId: any
+) => {
+  if (previousIntervalId) clearInterval(previousIntervalId);
+  return setInterval(() => {
+    set(state => {
+      if (!state.activeSession) return state;
+      return { elapsedSeconds: Math.floor((Date.now() - state.activeSession.startTime) / 1000) };
+    });
+  }, 1000);
+};
+
+/**
+ * Writes the in-progress session to SQLite.
+ *
+ * The active session used to live only in the Zustand store, so if Android
+ * reclaimed the app while the user was mid-workout (routine during a long gym
+ * session) every logged set was lost with no way to recover. Persisting on each
+ * mutation keeps the local-first guarantee the rest of the app makes.
+ */
+const persistActiveSession = (userId: number, session: ActiveSessionState) => {
+  try {
+    getDatabase().runSync(
+      `INSERT INTO ActiveSession (id, user_id, name, template_id, start_time, exercises, updated_at)
+       VALUES (1, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+       ON CONFLICT(id) DO UPDATE SET
+         user_id = excluded.user_id,
+         name = excluded.name,
+         template_id = excluded.template_id,
+         start_time = excluded.start_time,
+         exercises = excluded.exercises,
+         updated_at = CURRENT_TIMESTAMP;`,
+      [userId, session.name, session.templateId, session.startTime, JSON.stringify(session.exercises)]
+    );
+  } catch {
+    // Never let a persistence failure break the live workout.
+  }
+};
+
+const clearPersistedActiveSession = () => {
+  try {
+    getDatabase().runSync('DELETE FROM ActiveSession;');
+  } catch {}
+};
+
+/**
+ * Starting weight for a freshly added exercise, in the user's display unit.
+ *
+ * Previously hardcoded to 135 -- an lbs-centric barbell default that, with the app's
+ * default unit of kgs, pre-filled every set with 135 kg (~298 lb) and inflated the
+ * logged volume of anyone who did not overwrite it. Now seeded from the last time
+ * the user actually performed the exercise, falling back to 0.
+ */
+const seedWeightFor = (
+  exerciseId: number,
+  weightUnit: string,
+  lookup: (id: number) => { weight: number; reps: number[] } | null
+): { weight: number; reps: number } => {
+  const last = lookup(exerciseId);
+  if (!last) return { weight: 0, reps: 10 };
+  return {
+    weight: toDisplayWeight(last.weight, weightUnit),
+    reps: last.reps[0] || 10,
+  };
+};
 
 export const useStore = create<FitConnectStore>((set, get) => ({
   user: null,
@@ -109,21 +234,29 @@ export const useStore = create<FitConnectStore>((set, get) => ({
   recentCompletedMetrics: null,
   latestStats: null,
   needsStatsUpdate: false,
+  restTimerSeconds: 60,
 
   bootstrap: () => {
     initDatabase();
     
-    // Start Native Step Tracking Engine
+    // Resume native step tracking, but only if ACTIVITY_RECOGNITION is already
+    // granted. Starting the health foreground service without it throws on
+    // Android 14+, and the sensor delivers nothing on Android 10+ regardless.
+    // The permission prompt itself is raised in context from the Footsteps screen.
     try {
-      StepTracker.startTracking();
-    } catch (e) {
+      if (StepTracker.hasPermission()) {
+        StepTracker.startTracking();
+      }
+    } catch {
       console.log('Native step tracker not available in this environment.');
     }
 
     const db = getDatabase();
     
-    // Check if user exists
-    const users = db.getAllSync<any>('SELECT * FROM User LIMIT 1;');
+    // Check if user exists. Ordered by id so the ORIGINAL profile is always the
+    // one adopted: without it SQLite may return any row, and picking a stray
+    // second profile would present the user with an empty history.
+    const users = db.getAllSync<any>('SELECT * FROM User ORDER BY id ASC LIMIT 1;');
     if (users.length > 0) {
       const u = users[0];
       set({
@@ -135,8 +268,34 @@ export const useStore = create<FitConnectStore>((set, get) => ({
           biometricEnabled: u.biometric_enabled === 1,
           pinCode: u.pin_code,
           scheduledWorkoutDays: u.scheduled_workout_days ? u.scheduled_workout_days.split(',').map(Number) : [1, 3, 5],
-        }
+          restTimerSeconds: u.rest_timer_seconds || 60,
+        },
+        restTimerSeconds: u.rest_timer_seconds || 60,
       });
+
+      // Restore an interrupted workout, if the app was killed mid-session.
+      try {
+        const saved = db.getFirstSync<any>('SELECT * FROM ActiveSession WHERE id = 1;');
+        if (saved && saved.user_id === u.id) {
+          const exercises = JSON.parse(saved.exercises) as WorkoutExerciseState[];
+          const restored: ActiveSessionState = {
+            name: saved.name,
+            templateId: saved.template_id,
+            exercises,
+            startTime: saved.start_time,
+          };
+          // Elapsed time is derived from the original start timestamp, so the timer
+          // reflects real wall-clock duration rather than restarting from zero.
+          set({
+            activeSession: restored,
+            elapsedSeconds: Math.max(0, Math.floor((Date.now() - saved.start_time) / 1000)),
+            timerIntervalId: startElapsedTimer(set, get().timerIntervalId),
+          });
+        }
+      } catch {
+        // Corrupt or unreadable snapshot: drop it rather than blocking startup.
+        clearPersistedActiveSession();
+      }
 
       // Fetch stats
       const stats = db.getAllSync<any>('SELECT * FROM UserStats WHERE user_id = ? ORDER BY logged_at DESC LIMIT 1;', [u.id]);
@@ -157,11 +316,66 @@ export const useStore = create<FitConnectStore>((set, get) => ({
 
   registerUser: (username: string, avatarUri: string | null) => {
     const db = getDatabase();
+
+    // FitConnect is a single-profile app: every query keys off one User row, and
+    // bootstrap() adopts the lowest id. Inserting unconditionally therefore
+    // created a SECOND profile whenever this screen was reached with one already
+    // present -- after which the user's sessions, records and settings all still
+    // belonged to the first row and the app looked wiped. Registering is now
+    // idempotent: an existing profile is renamed and adopted, never duplicated.
+    const existing = db.getFirstSync<any>('SELECT * FROM User ORDER BY id ASC LIMIT 1;');
+
+    if (existing) {
+      db.runSync('UPDATE User SET username = ?, avatar_uri = ? WHERE id = ?;', [
+        username || existing.username || 'User',
+        avatarUri ?? existing.avatar_uri ?? '',
+        existing.id,
+      ]);
+
+      const adopted: UserProfile = {
+        id: existing.id,
+        username: username || existing.username,
+        avatarUri: avatarUri ?? existing.avatar_uri,
+        weightUnit: existing.weight_unit || 'kgs',
+        biometricEnabled: existing.biometric_enabled === 1,
+        pinCode: existing.pin_code ?? null,
+        scheduledWorkoutDays: existing.scheduled_workout_days
+          ? existing.scheduled_workout_days.split(',').map(Number)
+          : [1, 3, 5],
+        restTimerSeconds: existing.rest_timer_seconds || 60,
+      };
+
+      // Carry the existing profile's stats across, so adopting does not present
+      // the onboarding stats prompt to someone who already filled it in.
+      const priorStats = db.getFirstSync<any>(
+        'SELECT * FROM UserStats WHERE user_id = ? ORDER BY logged_at DESC LIMIT 1;',
+        [existing.id]
+      );
+      const thirtyDaysAgo = new Date();
+      thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+
+      set({
+        user: adopted,
+        restTimerSeconds: adopted.restTimerSeconds,
+        latestStats: priorStats
+          ? {
+              age: priorStats.age,
+              weight: priorStats.weight,
+              height: priorStats.height,
+              experience: priorStats.experience,
+              loggedAt: priorStats.logged_at,
+            }
+          : null,
+        needsStatsUpdate: priorStats ? new Date(priorStats.logged_at) < thirtyDaysAgo : true,
+      });
+      return adopted;
+    }
+
     const result = db.runSync(
       'INSERT INTO User (username, avatar_uri, weight_unit, biometric_enabled) VALUES (?, ?, "kgs", 0);',
       [username || 'User', avatarUri || '']
     );
-    
+
     const newUser: UserProfile = {
       id: result.lastInsertRowId,
       username,
@@ -170,8 +384,9 @@ export const useStore = create<FitConnectStore>((set, get) => ({
       biometricEnabled: false,
       pinCode: null,
       scheduledWorkoutDays: [1, 3, 5],
+      restTimerSeconds: 60,
     };
-    
+
     set({ user: newUser, latestStats: null, needsStatsUpdate: true });
     return newUser;
   },
@@ -195,11 +410,25 @@ export const useStore = create<FitConnectStore>((set, get) => ({
 
   logoutUser: () => {
     const db = getDatabase();
-    try { db.runSync('DELETE FROM User;'); } catch (e) {}
-    try { db.runSync('DELETE FROM UserStats;'); } catch (e) {}
-    try { db.runSync('DELETE FROM WorkoutSession;'); } catch (e) {}
-    try { db.runSync('DELETE FROM PersonalRecord;'); } catch (e) {}
-    set({ user: null, activeSession: null, elapsedSeconds: 0, latestStats: null, needsStatsUpdate: false });
+    try { db.runSync('DELETE FROM User;'); } catch {}
+    try { db.runSync('DELETE FROM UserStats;'); } catch {}
+    try { db.runSync('DELETE FROM WorkoutSession;'); } catch {}
+    try { db.runSync('DELETE FROM PersonalRecord;'); } catch {}
+    try { db.runSync('DELETE FROM ActiveSession;'); } catch {}
+
+    // Stop the elapsed timer too, otherwise the interval outlives the profile.
+    const timerId = get().timerIntervalId;
+    if (timerId) clearInterval(timerId);
+
+    set({
+      user: null,
+      activeSession: null,
+      elapsedSeconds: 0,
+      timerIntervalId: null,
+      latestStats: null,
+      needsStatsUpdate: false,
+      recentCompletedMetrics: null,
+    });
   },
 
   updateUserSettings: (weightUnit: string, biometricEnabled: boolean) => {
@@ -229,6 +458,14 @@ export const useStore = create<FitConnectStore>((set, get) => ({
     set({ user: { ...user, scheduledWorkoutDays: days } });
   },
 
+  updateRestTimer: (seconds: number) => {
+    const user = get().user;
+    if (!user) return;
+    const db = getDatabase();
+    db.runSync('UPDATE User SET rest_timer_seconds = ? WHERE id = ?;', [seconds, user.id]);
+    set({ user: { ...user, restTimerSeconds: seconds }, restTimerSeconds: seconds });
+  },
+
   startWorkout: (name: string, templateId: number | null = null) => {
     // Clear any existing timer
     const currentInterval = get().timerIntervalId;
@@ -247,37 +484,36 @@ export const useStore = create<FitConnectStore>((set, get) => ({
         ORDER BY te.order_index ASC;
       `, [templateId]);
       
-      exercises = tempExs.map(te => ({
-        exerciseId: te.exercise_id,
-        name: te.name,
-        category: te.category,
-        iconName: te.icon_name,
-        level: te.level,
-        equipment: te.equipment,
-        sets: [
-          { setIndex: 0, weight: 135, reps: 10, isCompleted: false, isWarmup: false, isFailure: false }
-        ]
-      }));
+      const weightUnit = get().user?.weightUnit || 'kgs';
+      exercises = tempExs.map(te => {
+        const seed = seedWeightFor(te.exercise_id, weightUnit, get().getLastPerformance);
+        return {
+          exerciseId: te.exercise_id,
+          name: te.name,
+          category: te.category,
+          iconName: te.icon_name,
+          level: te.level,
+          equipment: te.equipment,
+          sets: [
+            { setIndex: 0, weight: seed.weight, reps: seed.reps, isCompleted: false, isWarmup: false, isFailure: false }
+          ]
+        };
+      });
     }
 
-    const intervalId = setInterval(() => {
-      set(state => {
-        if (!state.activeSession) return state;
-        const now = Date.now();
-        return { elapsedSeconds: Math.floor((now - state.activeSession.startTime) / 1000) };
-      });
-    }, 1000);
+    const intervalId = startElapsedTimer(set, currentInterval);
 
-    set({
-      activeSession: {
-        name,
-        templateId,
-        exercises,
-        startTime: Date.now(),
-      },
-      elapsedSeconds: 0,
-      timerIntervalId: intervalId,
-    });
+    const session: ActiveSessionState = {
+      name,
+      templateId,
+      exercises,
+      startTime: Date.now(),
+    };
+
+    set({ activeSession: session, elapsedSeconds: 0, timerIntervalId: intervalId });
+
+    const user = get().user;
+    if (user) persistActiveSession(user.id, session);
   },
 
   startGeneratedWorkout: (workout: any) => {
@@ -308,24 +544,19 @@ export const useStore = create<FitConnectStore>((set, get) => ({
       });
     });
 
-    const intervalId = setInterval(() => {
-      set(state => {
-        if (!state.activeSession) return state;
-        const now = Date.now();
-        return { elapsedSeconds: Math.floor((now - state.activeSession.startTime) / 1000) };
-      });
-    }, 1000);
+    const intervalId = startElapsedTimer(set, currentInterval);
 
-    set({
-      activeSession: {
-        name: workout.name,
-        templateId: null, // It's not a template yet
-        exercises,
-        startTime: Date.now(),
-      },
-      elapsedSeconds: 0,
-      timerIntervalId: intervalId,
-    });
+    const session: ActiveSessionState = {
+      name: workout.name,
+      templateId: null, // It's not a template yet
+      exercises,
+      startTime: Date.now(),
+    };
+
+    set({ activeSession: session, elapsedSeconds: 0, timerIntervalId: intervalId });
+
+    const user = get().user;
+    if (user) persistActiveSession(user.id, session);
   },
 
   addExerciseToSession: (exerciseId: number) => {
@@ -336,6 +567,7 @@ export const useStore = create<FitConnectStore>((set, get) => ({
     const ex = db.getFirstSync<any>('SELECT * FROM Exercise WHERE id = ?;', [exerciseId]);
     if (!ex) return;
     
+    const seed = seedWeightFor(ex.id, get().user?.weightUnit || 'kgs', get().getLastPerformance);
     const newExercise: WorkoutExerciseState = {
       exerciseId: ex.id,
       name: ex.name,
@@ -344,16 +576,15 @@ export const useStore = create<FitConnectStore>((set, get) => ({
       level: ex.level,
       equipment: ex.equipment,
       sets: [
-        { setIndex: 0, weight: 135, reps: 10, isCompleted: false, isWarmup: false, isFailure: false }
+        { setIndex: 0, weight: seed.weight, reps: seed.reps, isCompleted: false, isWarmup: false, isFailure: false }
       ]
     };
     
-    set({
-      activeSession: {
-        ...active,
-        exercises: [...active.exercises, newExercise]
-      }
-    });
+    const updated = { ...active, exercises: [...active.exercises, newExercise] };
+    set({ activeSession: updated });
+
+    const user = get().user;
+    if (user) persistActiveSession(user.id, updated);
   },
 
   removeExerciseFromSession: (index: number) => {
@@ -363,12 +594,11 @@ export const useStore = create<FitConnectStore>((set, get) => ({
     const newExs = [...active.exercises];
     newExs.splice(index, 1);
     
-    set({
-      activeSession: {
-        ...active,
-        exercises: newExs
-      }
-    });
+    const updated = { ...active, exercises: newExs };
+    set({ activeSession: updated });
+
+    const user = get().user;
+    if (user) persistActiveSession(user.id, updated);
   },
 
   addSetToExercise: (exerciseIndex: number) => {
@@ -381,7 +611,7 @@ export const useStore = create<FitConnectStore>((set, get) => ({
     
     const newSet: ExerciseSetState = {
       setIndex: targetEx.sets.length,
-      weight: prevSet ? prevSet.weight : 135,
+      weight: prevSet ? prevSet.weight : 0,
       reps: prevSet ? prevSet.reps : 10,
       isCompleted: false,
       isWarmup: false,
@@ -389,12 +619,11 @@ export const useStore = create<FitConnectStore>((set, get) => ({
     };
     
     targetEx.sets.push(newSet);
-    set({
-      activeSession: {
-        ...active,
-        exercises: newExs
-      }
-    });
+    const updated = { ...active, exercises: newExs };
+    set({ activeSession: updated });
+
+    const user = get().user;
+    if (user) persistActiveSession(user.id, updated);
   },
 
   removeSetFromExercise: (exerciseIndex: number, setIndex: number) => {
@@ -408,12 +637,11 @@ export const useStore = create<FitConnectStore>((set, get) => ({
     // Re-index sets
     targetEx.sets = targetEx.sets.map((s, i) => ({ ...s, setIndex: i }));
     
-    set({
-      activeSession: {
-        ...active,
-        exercises: newExs
-      }
-    });
+    const updated = { ...active, exercises: newExs };
+    set({ activeSession: updated });
+
+    const user = get().user;
+    if (user) persistActiveSession(user.id, updated);
   },
 
   updateSet: (exerciseIndex: number, setIndex: number, fields: Partial<ExerciseSetState>) => {
@@ -428,17 +656,17 @@ export const useStore = create<FitConnectStore>((set, get) => ({
       ...fields
     };
     
-    set({
-      activeSession: {
-        ...active,
-        exercises: newExs
-      }
-    });
+    const updated = { ...active, exercises: newExs };
+    set({ activeSession: updated });
+
+    const user = get().user;
+    if (user) persistActiveSession(user.id, updated);
   },
 
   cancelWorkout: () => {
     const timerId = get().timerIntervalId;
     if (timerId) clearInterval(timerId);
+    clearPersistedActiveSession();
     set({ activeSession: null, elapsedSeconds: 0, timerIntervalId: null });
   },
 
@@ -520,7 +748,8 @@ export const useStore = create<FitConnectStore>((set, get) => ({
           [user.id, ex.exerciseId]
         );
         
-        const isNewPr = !prevPr || maxWeightInSessionKg > prevPr.weight;
+        // Compared at display precision, not raw float: see personalRecord.ts.
+        const isNewPr = isNewPersonalRecord(maxWeightInSessionKg, prevPr?.weight ?? null, user.weightUnit);
         if (isNewPr) {
           db.runSync(
             'INSERT INTO PersonalRecord (user_id, exercise_id, weight, reps, achieved_at) VALUES (?, ?, ?, ?, ?);',
@@ -534,10 +763,13 @@ export const useStore = create<FitConnectStore>((set, get) => ({
       }
     });
     
+    clearPersistedActiveSession();
+
     // Set completed metrics (total volume here is in kg, completion.tsx will convert it for display)
     set({
       recentCompletedMetrics: {
         sessionId,
+        name: active.name,
         durationSeconds: duration,
         totalVolume,
         newPrCount: prCount,
@@ -550,69 +782,80 @@ export const useStore = create<FitConnectStore>((set, get) => ({
     });
   },
 
-  getHeatmapData: () => {
-    // Returns completed workouts inside the last 30 days
-    const db = getDatabase();
-    const user = get().user;
-    if (!user) return Array(30).fill(0);
-    
-    const sessions = db.getAllSync<any>(`
-      SELECT date(completed_at) as c_date, count(*) as count
-      FROM WorkoutSession
-      WHERE user_id = ? AND completed_at IS NOT NULL AND completed_at >= date('now', '-30 days')
-      GROUP BY c_date;
-    `, [user.id]);
-    
-    // Map last 30 days
-    const result = [];
-    const dateMap = new Map(sessions.map(s => [s.c_date, Math.min(s.count, 4)]));
-    
-    for (let i = 29; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      const dStr = d.toISOString().split('T')[0];
-      result.push(dateMap.get(dStr) || 0);
-    }
-    
-    return result;
-  },
-
-  getAdvancedCalendarData: (startStr: string, endStr: string) => {
+  /**
+   * Streak figure and the current Mon-Sun strip.
+   *
+   * One query for the whole lookback window, reduced to a Set of local calendar
+   * days, so the pure helpers in core/streak.ts can be called without touching
+   * the database again. The window is a year, which bounds the work regardless
+   * of how much history the user accumulates.
+   */
+  getStreakData: (scheduledDays?: number[]) => {
     const db = getDatabase();
     const user = get().user;
     if (!user) return null;
 
-    const startDate = new Date(startStr + 'T00:00:00');
-    const endDate = new Date(endStr + 'T23:59:59');
+    const days = scheduledDays ?? user.scheduledWorkoutDays ?? [1, 3, 5];
+    const todayStr = todayLocalStr();
+    const windowStart = addDaysToDateStr(todayStr, -(STREAK_LOOKBACK_DAYS - 1));
 
-    // 1. Calculate padded date range for the grid
-    const startDayOfWeek = startDate.getDay();
-    const padBefore = startDayOfWeek === 0 ? 6 : startDayOfWeek - 1;
-    
-    const endDayOfWeek = endDate.getDay();
-    const padAfter = endDayOfWeek === 0 ? 0 : 7 - endDayOfWeek;
+    // date(..., 'localtime') on both sides: the stored instant is UTC, and the
+    // streak is a question about local calendar days.
+    const rows = db.getAllSync<any>(
+      `SELECT date(completed_at, 'localtime') AS d, MAX(intensity_rating) AS rating
+         FROM WorkoutSession
+        WHERE user_id = ?
+          AND completed_at IS NOT NULL
+          AND date(completed_at, 'localtime') BETWEEN ? AND ?
+        GROUP BY d;`,
+      [user.id, windowStart, todayStr]
+    );
 
-    const gridStartDate = new Date(startDate);
-    gridStartDate.setDate(gridStartDate.getDate() - padBefore);
+    const trained = new Set<string>(rows.map((r: any) => r.d));
+    const ratings = new Map<string, number>(rows.map((r: any) => [r.d, r.rating ?? 0]));
+    const hasSession = (d: string) => trained.has(d);
 
-    const gridEndDate = new Date(endDate);
-    gridEndDate.setDate(gridEndDate.getDate() + padAfter);
+    const { current, longest } = computeStreak(todayStr, days, hasSession, STREAK_LOOKBACK_DAYS);
+    const week = buildWeekStrip({
+      todayStr,
+      scheduledDays: days,
+      hasSession,
+      ratingFor: (d) => ratings.get(d) ?? 0,
+    });
 
-    const toLocalStr = (d: Date) => {
-      const y = d.getFullYear();
-      const m = String(d.getMonth() + 1).padStart(2, '0');
-      const day = String(d.getDate()).padStart(2, '0');
-      return `${y}-${m}-${day}`;
+    const { done, target } = weekProgress(week, days);
+    const missedThisWeek = week.filter((d) => d.status === 'missed').length;
+    const todayStatus = week.find((d) => d.date === todayStr)?.status ?? 'rest';
+
+    return {
+      current,
+      longest,
+      week,
+      done,
+      target,
+      missedThisWeek,
+      message: streakMessage({ current, done, target, todayStatus, missedThisWeek }),
     };
+  },
 
-    const gridStartStr = toLocalStr(gridStartDate);
-    const gridEndStr = toLocalStr(gridEndDate) + ' 23:59:59';
+  getAdvancedCalendarData: (startStr: string, endStr: string, scheduledDays?: number[]) => {
+    const db = getDatabase();
+    const user = get().user;
+    if (!user) return null;
 
-    // 2. Fetch workouts
+    // 1. Fetch workouts for the padded grid range.
+    const { gridStart, gridEnd } = gridBounds(startStr, endStr);
+
+    // Both the projection and the range filter convert completed_at (a UTC instant)
+    // to the LOCAL calendar day. Comparing the raw ISO timestamp against a
+    // 'YYYY-MM-DD 23:59:59' bound is not just a timezone hazard -- it is
+    // lexicographically wrong, because the stored 'T' separator sorts above the
+    // bound's space, so sessions on the final day of the range were silently
+    // dropped (i.e. today's workout never appeared).
     const sessions = db.getAllSync<any>(`
-      SELECT 
+      SELECT
         s.id,
-        date(s.completed_at) as c_date,
+        date(s.completed_at, 'localtime') as c_date,
         s.name,
         s.duration_seconds,
         s.intensity_rating,
@@ -621,17 +864,15 @@ export const useStore = create<FitConnectStore>((set, get) => ({
       FROM WorkoutSession s
       LEFT JOIN WorkoutExercise we ON s.id = we.workout_session_id
       LEFT JOIN Exercise e ON we.exercise_id = e.id
-      WHERE s.user_id = ? AND s.completed_at >= ? AND s.completed_at <= ?
+      WHERE s.user_id = ?
+        AND s.completed_at IS NOT NULL
+        AND date(s.completed_at, 'localtime') BETWEEN ? AND ?
       GROUP BY s.id
       ORDER BY s.completed_at ASC;
-    `, [user.id, gridStartStr, gridEndStr]);
+    `, [user.id, gridStart, gridEnd]);
 
-    const sessionMap = new Map();
-    let rangeTotalRating = 0;
-    let rangeRatedCount = 0;
-    let rangeHighestRating = 0;
-    let bestDayObj = null;
-
+    // One entry per day; when a day has several sessions, keep the hardest.
+    const sessionMap = new Map<string, any>();
     sessions.forEach(session => {
       const existing = sessionMap.get(session.c_date);
       if (!existing || session.intensity_rating > existing.intensity_rating) {
@@ -639,70 +880,50 @@ export const useStore = create<FitConnectStore>((set, get) => ({
       }
     });
 
-    const calendarGrid = [];
-    const scheduledDays = user.scheduledWorkoutDays || [1,3,5]; 
+    const effectiveScheduledDays = scheduledDays ?? user.scheduledWorkoutDays ?? [1, 3, 5];
+    const todayStr = todayLocalStr();
 
-    let currentDate = new Date(gridStartDate);
-    let iterStr = toLocalStr(currentDate);
-    const trueEndStr = toLocalStr(gridEndDate);
+    const calendarGrid = buildCalendarGrid({
+      startStr,
+      endStr,
+      todayStr,
+      scheduledDays: effectiveScheduledDays,
+      sessionsByDate: sessionMap,
+    });
 
-    const todayStr = toLocalStr(new Date());
+    // 2. Range metrics, over the visible (non-muted) days only.
+    let rangeTotalRating = 0;
+    let rangeRatedCount = 0;
+    let rangeHighestRating = 0;
+    let bestDayObj: any = null;
 
-    while (iterStr <= trueEndStr) {
-      const session = sessionMap.get(iterStr);
-      const dayOfWeek = currentDate.getDay(); 
-      const isScheduled = scheduledDays.includes(dayOfWeek);
-      const isMuted = iterStr < startStr || iterStr > endStr;
-      
-      const rating = session ? session.intensity_rating : 0;
-      let status = 'rest';
-      if (rating > 0) {
-        status = isScheduled ? 'completed' : 'makeup';
-      } else if (isScheduled && iterStr < todayStr) {
-        status = 'missed';
+    calendarGrid.forEach(dayObj => {
+      if (dayObj.isMuted || dayObj.rating <= 0) return;
+      rangeTotalRating += dayObj.rating;
+      rangeRatedCount++;
+      if (dayObj.rating > rangeHighestRating) {
+        rangeHighestRating = dayObj.rating;
+        bestDayObj = dayObj;
       }
-
-      const dayObj = {
-        date: iterStr,
-        status, 
-        rating,
-        isMuted,
-        isToday: iterStr === todayStr,
-        workoutName: session ? session.name : '',
-        durationSeconds: session ? session.duration_seconds : 0,
-        muscleGroups: session && session.muscle_groups ? session.muscle_groups.split(',').filter((m: string) => m).join(', ') : '',
-        notes: session ? session.notes : ''
-      };
-
-      calendarGrid.push(dayObj);
-
-      if (!isMuted && rating > 0) {
-        rangeTotalRating += rating;
-        rangeRatedCount++;
-        if (rating > rangeHighestRating) {
-          rangeHighestRating = rating;
-          bestDayObj = dayObj;
-        }
-      }
-
-      currentDate.setDate(currentDate.getDate() + 1);
-      iterStr = toLocalStr(currentDate);
-    }
+    });
 
     const avgRating = rangeRatedCount > 0 ? (rangeTotalRating / rangeRatedCount) : 0;
 
-    // Previous Range Average for Improvement
-    const timeDiff = endDate.getTime() - startDate.getTime();
-    const prevEndDate = new Date(startDate.getTime() - 1);
-    const prevStartDate = new Date(prevEndDate.getTime() - timeDiff);
-    
-    const prevStartStr = toLocalStr(prevStartDate) + ' 00:00:00';
-    const prevEndStr = toLocalStr(prevEndDate) + ' 23:59:59';
+    // Previous Range Average for Improvement: the same number of days, immediately
+    // before the current window.
+    const startDate = parseLocalDateStr(startStr);
+    const endDate = parseLocalDateStr(endStr);
+    const rangeDays = Math.round((endDate.getTime() - startDate.getTime()) / 86400000) + 1;
+
+    const prevEndStr = addDaysToDateStr(startStr, -1);
+    const prevStartStr = addDaysToDateStr(prevEndStr, -(rangeDays - 1));
 
     const prevSessions = db.getAllSync<any>(`
-      SELECT intensity_rating FROM WorkoutSession 
-      WHERE user_id = ? AND completed_at >= ? AND completed_at <= ?
-      AND intensity_rating > 0
+      SELECT intensity_rating FROM WorkoutSession
+      WHERE user_id = ?
+        AND completed_at IS NOT NULL
+        AND date(completed_at, 'localtime') BETWEEN ? AND ?
+        AND intensity_rating > 0
     `, [user.id, prevStartStr, prevEndStr]);
 
     let prevAvgRating = 0;
@@ -719,15 +940,15 @@ export const useStore = create<FitConnectStore>((set, get) => ({
 
     // "This Month" Stats
     const now = new Date();
-    const firstDayOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-    const firstDayStr = firstDayOfMonth.toISOString().split('T')[0] + ' 00:00:00';
-    const lastDayOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-    const lastDayStr = lastDayOfMonth.toISOString().split('T')[0] + ' 23:59:59';
+    const firstDayStr = toLocalDateStr(new Date(now.getFullYear(), now.getMonth(), 1));
+    const lastDayStr = toLocalDateStr(new Date(now.getFullYear(), now.getMonth() + 1, 0));
 
     const monthSessions = db.getAllSync<any>(`
-      SELECT intensity_rating FROM WorkoutSession 
-      WHERE user_id = ? AND completed_at >= ? AND completed_at <= ?
-      AND intensity_rating > 0
+      SELECT intensity_rating FROM WorkoutSession
+      WHERE user_id = ?
+        AND completed_at IS NOT NULL
+        AND date(completed_at, 'localtime') BETWEEN ? AND ?
+        AND intensity_rating > 0
     `, [user.id, firstDayStr, lastDayStr]);
 
     const thisMonthWorkouts = monthSessions.length;
@@ -825,13 +1046,65 @@ export const useStore = create<FitConnectStore>((set, get) => ({
     const user = get().user;
     if (!user) return [];
     
+    // One row per exercise: the user's CURRENT record.
+    //
+    // finishWorkout appends a new PersonalRecord row every time a record is beaten
+    // and never supersedes the old ones, so this table is an append-only history. It
+    // previously returned every historical row, which meant the result grew without
+    // bound and listed the same exercise repeatedly. The history is still kept for
+    // auditing; the selector now reports the standing record.
     return db.getAllSync<any>(`
       SELECT pr.id, e.name as exercise_name, pr.weight, pr.reps, pr.achieved_at
       FROM PersonalRecord pr
       JOIN Exercise e ON pr.exercise_id = e.id
       WHERE pr.user_id = ?
+        AND pr.weight = (
+          SELECT MAX(best.weight) FROM PersonalRecord best
+          WHERE best.user_id = pr.user_id AND best.exercise_id = pr.exercise_id
+        )
+      GROUP BY pr.exercise_id
       ORDER BY pr.achieved_at DESC;
     `, [user.id]);
+  },
+
+  /**
+   * The completed working sets for this exercise from the user's most recent
+   * session that contained it. Weight is returned in kg (the storage unit);
+   * callers convert for display. Returns null when there is no history yet --
+   * the active-session screen previously showed a hardcoded
+   * "Last: 140 lbs x 10, 10, 8" to every user regardless of their data.
+   */
+  getLastPerformance: (exerciseId: number) => {
+    const db = getDatabase();
+    const user = get().user;
+    if (!user) return null;
+
+    try {
+      const lastExercise = db.getFirstSync<any>(`
+        SELECT we.id
+        FROM WorkoutExercise we
+        JOIN WorkoutSession s ON s.id = we.workout_session_id
+        WHERE we.exercise_id = ? AND s.user_id = ? AND s.completed_at IS NOT NULL
+        ORDER BY s.completed_at DESC
+        LIMIT 1;
+      `, [exerciseId, user.id]);
+
+      if (!lastExercise) return null;
+
+      const sets = db.getAllSync<any>(`
+        SELECT weight, reps FROM ExerciseSet
+        WHERE workout_exercise_id = ? AND is_completed = 1 AND is_warmup = 0
+        ORDER BY set_index ASC;
+      `, [lastExercise.id]);
+
+      if (sets.length === 0) return null;
+
+      // Report the heaviest load carried in that session alongside each set's reps.
+      const weight = sets.reduce((max, s) => (s.weight > max ? s.weight : max), 0);
+      return { weight, reps: sets.map(s => s.reps) };
+    } catch {
+      return null;
+    }
   },
 
   saveGeneratedTemplate: (workout: any, name: string) => {
@@ -885,11 +1158,14 @@ export const useStore = create<FitConnectStore>((set, get) => ({
       if (stats && stats.daily_step_goal) {
         stepGoal = stats.daily_step_goal;
       }
-    } catch(e) {}
+    } catch {}
 
-    // Fetch today's steps
+    // Fetch today's steps.
+    // The native tracker keys DailySteps rows by date('now','localtime'), so the
+    // lookup must use the local calendar day too. toISOString() gives the UTC day,
+    // which returns the wrong row (or none) either side of local midnight.
     try {
-      const today = new Date().toISOString().split('T')[0];
+      const today = todayLocalStr();
       const metrics = db.getFirstSync<any>('SELECT steps, distance, calories, active_minutes FROM DailySteps WHERE date = ?;', [today]);
       
       if (metrics) {
@@ -898,8 +1174,142 @@ export const useStore = create<FitConnectStore>((set, get) => ({
           daily_step_goal: stepGoal
         };
       }
-    } catch (e) {}
+    } catch {}
 
     return { ...defaultMetrics, daily_step_goal: stepGoal };
+  },
+
+  /**
+   * Ensures ACTIVITY_RECOGNITION is granted and the background tracker is running.
+   * Safe to call repeatedly; resolves to the resulting permission state.
+   */
+  enableStepTracking: async () => {
+    try {
+      const granted = StepTracker.hasPermission() || (await StepTracker.requestPermissionAsync());
+      if (granted) {
+        StepTracker.startTracking();
+      }
+      return granted;
+    } catch {
+      // Expo Go / web: the native module is unavailable.
+      return false;
+    }
+  },
+
+  /**
+   * Consecutive days (ending today or yesterday) on which the step goal was met.
+   * A streak is still "alive" if today is incomplete, so we allow it to end yesterday.
+   */
+  getStepStreak: () => {
+    const db = getDatabase();
+    const user = get().user;
+    if (!user) return 0;
+    const goal = readDailyStepGoal(user.id);
+
+    try {
+      const rows = db.getAllSync<any>(
+        'SELECT date, steps FROM DailySteps WHERE steps >= ? ORDER BY date DESC LIMIT 400;',
+        [goal]
+      );
+      if (rows.length === 0) return 0;
+
+      const metDays = new Set(rows.map(r => r.date));
+      const today = todayLocalStr();
+
+      // Anchor on today if it already qualifies, otherwise on yesterday.
+      const cursor = new Date();
+      if (!metDays.has(today)) {
+        cursor.setDate(cursor.getDate() - 1);
+        if (!metDays.has(toLocalDateStr(cursor))) return 0;
+      }
+
+      let streak = 0;
+      while (metDays.has(toLocalDateStr(cursor))) {
+        streak++;
+        cursor.setDate(cursor.getDate() - 1);
+      }
+      return streak;
+    } catch {
+      return 0;
+    }
+  },
+
+  /** Today's steps bucketed into twelve 2-hour slots, from the raw StepEvents log. */
+  getTodayStepBuckets: () => {
+    const db = getDatabase();
+    const buckets = Array(12).fill(0);
+
+    try {
+      // StepEvents.timestamp defaults to CURRENT_TIMESTAMP (UTC), so convert to
+      // local time before bucketing by hour.
+      const rows = db.getAllSync<any>(`
+        SELECT CAST(strftime('%H', timestamp, 'localtime') AS INTEGER) / 2 AS bucket, count(*) AS count
+        FROM StepEvents
+        WHERE date(timestamp, 'localtime') = date('now', 'localtime')
+          AND activity_type != 'SHAKING'
+        GROUP BY bucket;
+      `);
+      rows.forEach(r => {
+        if (r.bucket >= 0 && r.bucket < 12) buckets[r.bucket] = r.count;
+      });
+    } catch {
+      // Table may not exist on very old installs.
+    }
+
+    return buckets;
+  },
+
+  /** Milestone badges, unlocked by the first day that actually reached each threshold. */
+  getStepAchievements: () => {
+    const db = getDatabase();
+    const milestones = [
+      { id: 'first-5k', title: 'First 5K', threshold: 5000 },
+      { id: '10k-champ', title: '10K Champ', threshold: 10000 },
+      { id: 'half-marathon', title: 'Half Marathon', threshold: 25000 },
+    ];
+
+    return milestones.map(m => {
+      let unlockedAt: string | null = null;
+      try {
+        const row = db.getFirstSync<any>(
+          'SELECT date FROM DailySteps WHERE steps >= ? ORDER BY date ASC LIMIT 1;',
+          [m.threshold]
+        );
+        unlockedAt = row ? row.date : null;
+      } catch {}
+      return { ...m, unlockedAt };
+    });
+  },
+
+  /** Step totals for the current Monday-to-Sunday week. */
+  getWeeklyStepProgress: () => {
+    const db = getDatabase();
+    const user = get().user;
+    const goal = user ? readDailyStepGoal(user.id) : 10000;
+
+    // Monday-anchored week, matching the M-T-W-T-F-S-S header on the screen.
+    const monday = new Date();
+    monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+
+    const days: { date: string; steps: number; goalMet: boolean }[] = [];
+    let rowsByDate = new Map<string, number>();
+    try {
+      const start = toLocalDateStr(monday);
+      const end = toLocalDateStr(new Date(monday.getTime() + 6 * 86400000));
+      const rows = db.getAllSync<any>(
+        'SELECT date, steps FROM DailySteps WHERE date BETWEEN ? AND ?;',
+        [start, end]
+      );
+      rowsByDate = new Map(rows.map(r => [r.date, r.steps]));
+    } catch {}
+
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(monday);
+      d.setDate(d.getDate() + i);
+      const key = toLocalDateStr(d);
+      const steps = rowsByDate.get(key) || 0;
+      days.push({ date: key, steps, goalMet: steps >= goal });
+    }
+    return days;
   }
 }));

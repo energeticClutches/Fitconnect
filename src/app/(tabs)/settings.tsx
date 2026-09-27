@@ -1,20 +1,12 @@
 import React, { useState } from 'react';
-import { 
-  StyleSheet, 
-  Text, 
-  View, 
-  ScrollView, 
-  TouchableOpacity, 
-  Switch,
-  Platform,
-  Share
-} from 'react-native';
+import { ConfirmSheet, Touchable } from '../../shared';
+import { StyleSheet, Text, View, ScrollView, Switch, Share } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useStore } from '../../core/store';
 import { getDatabase } from '../../database/database';
-import { Colors, Rounded, Typography, Spacing } from '../../constants/theme';
+import { Colors, Rounded, Typography, Spacing, Overlay } from '../../constants/theme';
 import { GlassCard } from '../../shared/GlassCard';
 import { Button } from '../../shared/Button';
 
@@ -24,11 +16,11 @@ export default function SettingsScreen() {
   const updateUserSettings = useStore(state => state.updateUserSettings);
   const updateUserSchedule = useStore(state => state.updateUserSchedule);
   const logoutUser = useStore(state => state.logoutUser);
+  const updateRestTimer = useStore(state => state.updateRestTimer);
 
   const [weightUnit, setWeightUnit] = useState(user?.weightUnit || 'kgs');
   const [biometric, setBiometric] = useState(user?.biometricEnabled || false);
-  const [restTimer, setRestTimer] = useState(60); // 60s default
-  const [streakAlerts, setStreakAlerts] = useState(true);
+  const [restTimer, setRestTimer] = useState(user?.restTimerSeconds || 60);
   
   const [scheduledDays, setScheduledDays] = useState<number[]>(user?.scheduledWorkoutDays || [1,3,5]);
 
@@ -41,6 +33,12 @@ export default function SettingsScreen() {
     }
     setScheduledDays(newDays);
     updateUserSchedule(newDays);
+  };
+
+  const cycleRestTimer = () => {
+    const next = restTimer === 60 ? 90 : restTimer === 90 ? 120 : 60;
+    setRestTimer(next);
+    updateRestTimer(next);
   };
 
   const toggleWeightUnit = () => {
@@ -111,6 +109,12 @@ export default function SettingsScreen() {
     router.replace('/auth');
   };
 
+  // Deleting the profile drops User, UserStats, WorkoutSession, PersonalRecord
+  // and ActiveSession outright, and there is no undo and no backup taken. It
+  // used to run on a single tap of a button sitting directly below the export
+  // rows, so a mis-tap destroyed every workout the user had ever logged.
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
@@ -136,27 +140,27 @@ export default function SettingsScreen() {
         {/* Preferences group */}
         <GlassCard style={styles.groupCard}>
           {/* Weight Unit Option */}
-          <TouchableOpacity onPress={toggleWeightUnit} style={styles.settingRow} activeOpacity={0.7}>
+          <Touchable onPress={toggleWeightUnit} style={styles.settingRow}>
             <View style={styles.rowLeft}>
               <MaterialIcons name="fitness-center" size={20} color={Colors.primary} />
               <Text style={styles.settingLabel}>Weight Unit</Text>
             </View>
             <Text style={styles.settingValue}>{weightUnit.toUpperCase()}</Text>
-          </TouchableOpacity>
+          </Touchable>
 
           {/* Rest Timer Option */}
-          <View style={styles.settingRow}>
+          <Touchable onPress={cycleRestTimer} style={styles.settingRow}>
             <View style={styles.rowLeft}>
               <MaterialIcons name="timer" size={20} color={Colors.primary} />
               <Text style={styles.settingLabel}>Rest Timer</Text>
             </View>
             <View style={styles.rowRight}>
               <Text style={styles.settingValue}>{restTimer}s</Text>
-              <TouchableOpacity onPress={() => setRestTimer(t => t === 60 ? 90 : t === 90 ? 120 : 60)} style={styles.chevron}>
+              <View style={styles.chevron}>
                 <MaterialIcons name="chevron-right" size={20} color={Colors.textSecondary} />
-              </TouchableOpacity>
+              </View>
             </View>
-          </View>
+          </Touchable>
 
           {/* Biometric Toggle Option */}
           <View style={styles.settingRow}>
@@ -167,30 +171,17 @@ export default function SettingsScreen() {
             <Switch
               value={biometric}
               onValueChange={handleBiometricToggle}
-              trackColor={{ false: '#353534', true: Colors.primary }}
-              thumbColor="#ffffff"
+              trackColor={{ false: Colors.surfaceContainerHighest, true: Colors.primary }}
+              thumbColor={Colors.text}
             />
           </View>
 
-          {/* Streak Alerts option */}
-          <View style={styles.settingRow}>
-            <View style={styles.rowLeft}>
-              <MaterialIcons name="notifications-active" size={20} color={Colors.primary} />
-              <Text style={styles.settingLabel}>Streak Reminders</Text>
-            </View>
-            <Switch
-              value={streakAlerts}
-              onValueChange={setStreakAlerts}
-              trackColor={{ false: '#353534', true: Colors.primary }}
-              thumbColor="#ffffff"
-            />
-          </View>
         </GlassCard>
 
         {/* Workout Schedule */}
         <Text style={styles.groupHeader}>Workout Schedule</Text>
         <GlassCard style={styles.groupCard}>
-          <Text style={{ fontFamily: 'Inter-Medium', color: '#ccc', fontSize: 13, marginBottom: 16 }}>
+          <Text style={{ fontFamily: 'Inter-Medium', color: Colors.textSecondary, fontSize: 13, marginBottom: 16 }}>
             Select the days you plan to workout. Unselected days will be marked as Rest Days on the calendar.
           </Text>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}>
@@ -205,24 +196,27 @@ export default function SettingsScreen() {
             ].map(day => {
               const isSelected = scheduledDays.includes(day.value);
               return (
-                <TouchableOpacity
+                <Touchable
                   key={day.value}
+                  haptic="selection"
                   onPress={() => toggleWorkoutDay(day.value)}
                   style={{
                     width: 36,
                     height: 36,
                     borderRadius: 18,
-                    backgroundColor: isSelected ? Colors.primary : '#222',
+                    backgroundColor: isSelected ? Colors.primary : Colors.surfaceContainer,
                     borderWidth: 1,
-                    borderColor: isSelected ? Colors.primary : '#444',
+                    borderColor: isSelected ? Colors.primary : Colors.outlineVariant,
                     justifyContent: 'center',
                     alignItems: 'center',
                   }}
                 >
-                  <Text style={{ color: isSelected ? '#fff' : '#888', fontFamily: 'Inter-Bold', fontSize: 14 }}>
+                  {/* Dark ink on the lime fill: the light-on-lime pairing this used
+                      to have sits at roughly 1.3:1. */}
+                  <Text style={{ color: isSelected ? Colors.textFixedDark : Colors.textTertiary, fontFamily: 'Inter-Bold', fontSize: 14 }}>
                     {day.label}
                   </Text>
-                </TouchableOpacity>
+                </Touchable>
               );
             })}
           </View>
@@ -231,28 +225,28 @@ export default function SettingsScreen() {
         {/* Backup and Share exports card */}
         <Text style={styles.groupHeader}>Data Management</Text>
         <GlassCard style={styles.groupCard}>
-          <TouchableOpacity onPress={handleExportCSV} style={styles.settingRow} activeOpacity={0.7}>
+          <Touchable onPress={handleExportCSV} style={styles.settingRow}>
             <View style={styles.rowLeft}>
-              <MaterialIcons name="file-download" size={20} color="#ffffff" />
+              <MaterialIcons name="file-download" size={20} color={Colors.text} />
               <Text style={styles.settingLabel}>Export Workout Logs (CSV)</Text>
             </View>
             <MaterialIcons name="chevron-right" size={20} color={Colors.textSecondary} />
-          </TouchableOpacity>
+          </Touchable>
 
-          <TouchableOpacity onPress={handleExportJSON} style={styles.settingRow} activeOpacity={0.7}>
+          <Touchable onPress={handleExportJSON} style={styles.settingRow}>
             <View style={styles.rowLeft}>
-              <MaterialIcons name="backup" size={20} color="#ffffff" />
+              <MaterialIcons name="backup" size={20} color={Colors.text} />
               <Text style={styles.settingLabel}>Backup Local Database (JSON)</Text>
             </View>
             <MaterialIcons name="chevron-right" size={20} color={Colors.textSecondary} />
-          </TouchableOpacity>
+          </Touchable>
         </GlassCard>
 
         {/* Log Out / Delete Profile */}
         <Button
           title="Delete Local Profile"
           variant="danger"
-          onPress={handleDeleteProfile}
+          onPress={() => setConfirmDelete(true)}
           hapticFeedback="medium"
           style={styles.logoutBtn}
         />
@@ -262,6 +256,25 @@ export default function SettingsScreen() {
         </View>
 
       </ScrollView>
+
+      <ConfirmSheet
+        visible={confirmDelete}
+        onDismiss={() => setConfirmDelete(false)}
+        icon="warning-amber"
+        title="Delete your profile?"
+        message="This erases every workout, personal record and setting on this device. It cannot be undone. Export your logs first if you want to keep them."
+        actions={[
+          {
+            label: 'Delete everything',
+            variant: 'danger',
+            onPress: () => {
+              setConfirmDelete(false);
+              handleDeleteProfile();
+            },
+          },
+          { label: 'Keep my data', variant: 'secondary', onPress: () => setConfirmDelete(false) },
+        ]}
+      />
     </SafeAreaView>
   );
 }
@@ -269,7 +282,7 @@ export default function SettingsScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#000000',
+    backgroundColor: Colors.background,
   },
   scrollContent: {
     paddingHorizontal: Spacing.marginMobile,
@@ -282,7 +295,7 @@ const styles = StyleSheet.create({
   },
   title: {
     ...Typography.headlineMd,
-    color: '#ffffff',
+    color: Colors.text,
     fontWeight: '700',
   },
   userCard: {
@@ -298,7 +311,7 @@ const styles = StyleSheet.create({
   },
   userNameText: {
     ...Typography.labelMd,
-    color: '#ffffff',
+    color: Colors.text,
     fontWeight: '700',
   },
   userRoleText: {
@@ -306,7 +319,7 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
   },
   proBadge: {
-    backgroundColor: 'rgba(202, 243, 0, 0.2)',
+    backgroundColor: Overlay.primaryGlow,
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: Rounded.sm,
@@ -314,7 +327,7 @@ const styles = StyleSheet.create({
   proBadgeText: {
     color: Colors.primary,
     fontSize: 9,
-    fontWeight: '800',
+    fontWeight: '800', fontFamily: 'Inter-Black',
   },
   groupHeader: {
     ...Typography.labelSm,
@@ -334,7 +347,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: Spacing.md,
-    borderBottomColor: 'rgba(255, 255, 255, 0.05)',
+    borderBottomColor: Overlay.fill,
     borderBottomWidth: 1,
   },
   rowLeft: {

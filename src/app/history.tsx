@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
+import React, { useCallback, useState } from 'react';
+import { EmptyState, Reveal, SkeletonCard, Touchable } from '../shared';
+import { View, Text, StyleSheet, FlatList } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useStore } from '../core/store';
-import { Colors, Spacing, Typography, Rounded } from '../constants/theme';
+import { Colors, Spacing, Typography, Rounded, Overlay } from '../constants/theme';
 import { GlassCard } from '../shared/GlassCard';
 import { toDisplayWeight } from '../utils/unitConversion';
 
@@ -14,12 +15,21 @@ export default function HistoryScreen() {
   const user = useStore(state => state.user);
   
   const [history, setHistory] = useState<any[]>([]);
+  // The list starts empty and is filled by the focus effect, so without this the
+  // first frame renders the "no workouts yet" state to users who do have
+  // workouts: a flash of the wrong answer before the right one.
+  const [loaded, setLoaded] = useState(false);
 
-  useEffect(() => {
-    setHistory(getHistory());
-  }, [getHistory]);
+  // Reload on focus so returning from a workout detail (or from finishing a workout)
+  // shows current data, rather than whatever was read once on mount.
+  useFocusEffect(
+    useCallback(() => {
+      setHistory(getHistory());
+      setLoaded(true);
+    }, [getHistory])
+  );
 
-  const renderItem = ({ item }: { item: any }) => {
+  const renderItem = ({ item, index }: { item: any; index: number }) => {
     const date = new Date(item.completed_at);
     const dateString = date.toLocaleDateString(undefined, { 
       weekday: 'short', month: 'short', day: 'numeric',
@@ -31,7 +41,8 @@ export default function HistoryScreen() {
     const volumeString = dispVol >= 1000 ? `${(dispVol / 1000).toFixed(1)}k` : `${dispVol}`;
 
     return (
-      <TouchableOpacity activeOpacity={0.8} onPress={() => router.push(`/history/${item.id}`)}>
+      <Reveal index={index}>
+      <Touchable onPress={() => router.push(`/history/${item.id}`)}>
         <GlassCard style={styles.card}>
           <View style={styles.cardHeader}>
             <View>
@@ -54,16 +65,17 @@ export default function HistoryScreen() {
             </View>
           </View>
         </GlassCard>
-      </TouchableOpacity>
+      </Touchable>
+      </Reveal>
     );
   };
 
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.topBar}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
+        <Touchable style={styles.backBtn} onPress={() => router.back()}>
           <MaterialIcons name="arrow-back" size={24} color={Colors.primary} />
-        </TouchableOpacity>
+        </Touchable>
         <Text style={styles.title}>Workout History</Text>
         <View style={{ width: 40 }} />
       </View>
@@ -74,10 +86,21 @@ export default function HistoryScreen() {
         renderItem={renderItem}
         contentContainerStyle={styles.listContent}
         ListEmptyComponent={
-          <View style={styles.emptyContainer}>
-            <MaterialIcons name="history" size={64} color={Colors.textSecondary} style={{ opacity: 0.5 }} />
-            <Text style={styles.emptyText}>No completed workouts yet.</Text>
-          </View>
+          loaded ? (
+            <EmptyState
+              icon="history"
+              title="No workouts logged yet"
+              body="Finish a session and it will show up here with your volume, duration and any records you set."
+              actionLabel="Browse templates"
+              onAction={() => router.push('/(tabs)/workouts')}
+            />
+          ) : (
+            <View style={styles.loadingList}>
+              <SkeletonCard lines={2} />
+              <SkeletonCard lines={2} />
+              <SkeletonCard lines={2} />
+            </View>
+          )
         }
       />
     </SafeAreaView>
@@ -100,7 +123,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    backgroundColor: Overlay.fill,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -135,7 +158,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: Rounded.full,
-    backgroundColor: 'rgba(202, 243, 0, 0.1)',
+    backgroundColor: Overlay.primarySoft,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -147,7 +170,7 @@ const styles = StyleSheet.create({
   statBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    backgroundColor: Overlay.fill,
     paddingHorizontal: Spacing.sm,
     paddingVertical: 6,
     borderRadius: Rounded.sm,
@@ -157,14 +180,7 @@ const styles = StyleSheet.create({
     ...Typography.labelLg,
     color: Colors.text,
   },
-  emptyContainer: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingTop: Spacing.xl * 2,
-  },
-  emptyText: {
-    ...Typography.bodyLg,
-    color: Colors.textSecondary,
-    marginTop: Spacing.md,
+  loadingList: {
+    gap: Spacing.sm,
   },
 });

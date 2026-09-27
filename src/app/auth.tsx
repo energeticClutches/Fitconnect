@@ -1,29 +1,22 @@
 import React, { useState } from 'react';
-import { 
-  StyleSheet, 
-  Text, 
-  View, 
-  KeyboardAvoidingView, 
-  Platform, 
-  ScrollView,
-  TouchableOpacity
-} from 'react-native';
+import { Touchable } from '../shared';
+import { StyleSheet, Text, View, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useStore } from '../core/store';
-import { Colors, Rounded, Typography, Spacing } from '../constants/theme';
+import { Colors, Rounded, Typography, Spacing, Overlay } from '../constants/theme';
 import { GlassCard } from '../shared/GlassCard';
 import { Button } from '../shared/Button';
 import { Input } from '../shared/Input';
 import * as ImagePicker from 'expo-image-picker';
 import { StatsCollectionModal } from '../components/StatsCollectionModal';
 
-const PRESET_AVATARS = [
-  'https://images.unsplash.com/photo-1534438327276-14e5300c3a48?auto=format&fit=crop&q=80&w=200', // Athletic F
-  'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=200', // Athletic M
-  'https://images.unsplash.com/photo-1548690312-e3b507d8c110?auto=format&fit=crop&q=80&w=200', // Powerlifter
-];
+// Local identifiers, not remote URLs. These were previously Unsplash links, which
+// meant a "fully private and offline" profile silently fetched images from a third
+// party on every dashboard render and showed a broken avatar with no connection.
+// A picked photo still stores its local file:// URI, which works offline.
+const PRESET_AVATARS = ['preset:0', 'preset:1', 'preset:2'];
 
 export default function AuthScreen() {
   const router = useRouter();
@@ -92,32 +85,30 @@ export default function AuthScreen() {
                 {PRESET_AVATARS.map((avatar, idx) => {
                   const isSelected = selectedAvatar === avatar;
                   return (
-                    <TouchableOpacity
+                    <Touchable
                       key={idx}
                       onPress={() => setSelectedAvatar(avatar)}
                       style={[
                         styles.avatarWrapper,
                         isSelected && styles.avatarSelected
                       ]}
-                      activeOpacity={0.8}
                     >
                       <View style={[
                         styles.avatarDot,
                         { backgroundColor: isSelected ? Colors.primary : Colors.surfaceContainerHighest }
                       ]} />
                       <Text style={styles.avatarIndex}>Avatar {idx + 1}</Text>
-                    </TouchableOpacity>
+                    </Touchable>
                   );
                 })}
               </View>
 
-              <TouchableOpacity
+              <Touchable
                 onPress={pickImage}
                 style={[
                   styles.uploadBtn,
                   !PRESET_AVATARS.includes(selectedAvatar) && styles.uploadBtnSelected
                 ]}
-                activeOpacity={0.8}
               >
                 <MaterialIcons 
                   name="photo-camera" 
@@ -130,7 +121,7 @@ export default function AuthScreen() {
                 ]}>
                   {!PRESET_AVATARS.includes(selectedAvatar) ? 'Custom Avatar Selected' : 'Upload Custom Image'}
                 </Text>
-              </TouchableOpacity>
+              </Touchable>
             </View>
 
             <Button
@@ -159,7 +150,7 @@ export default function AuthScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#000000',
+    backgroundColor: Colors.background,
   },
   keyboardView: {
     flex: 1,
@@ -181,11 +172,11 @@ const styles = StyleSheet.create({
     letterSpacing: -1.0,
   },
   accent: {
-    color: '#ffffff',
+    color: Colors.text,
   },
   welcome: {
     ...Typography.displayLg,
-    color: '#ffffff',
+    color: Colors.text,
     fontWeight: '800',
     letterSpacing: -1.5,
   },
@@ -214,7 +205,7 @@ const styles = StyleSheet.create({
     height: 48,
     borderRadius: Rounded.default,
     backgroundColor: Colors.surfaceDim,
-    borderColor: 'rgba(255,255,255,0.05)',
+    borderColor: Overlay.fill,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -241,7 +232,7 @@ const styles = StyleSheet.create({
     height: 48,
     borderRadius: Rounded.default,
     backgroundColor: Colors.surfaceDim,
-    borderColor: 'rgba(255,255,255,0.05)',
+    borderColor: Overlay.fill,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -250,7 +241,7 @@ const styles = StyleSheet.create({
   },
   uploadBtnSelected: {
     borderColor: Colors.primary,
-    backgroundColor: 'rgba(202, 243, 0, 0.05)',
+    backgroundColor: Overlay.primaryFaint,
   },
   uploadBtnText: {
     ...Typography.labelMd,

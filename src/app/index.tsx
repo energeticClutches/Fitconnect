@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   StyleSheet, 
   Text, 
@@ -12,25 +12,30 @@ import * as Haptics from 'expo-haptics';
 import { useStore } from '../core/store';
 import { Colors, Rounded, Typography, Spacing } from '../constants/theme';
 
+/**
+ * Minimum time the brand mark stays on screen. Long enough to register, short
+ * enough that a warm start does not feel padded.
+ */
+const MIN_SPLASH_MS = 1100;
+
 export default function SplashScreen() {
   const router = useRouter();
   const bootstrap = useStore(state => state.bootstrap);
-  const user = useStore(state => state.user);
   
-  // Animation Values
-  const pulseAnim = useRef(new Animated.Value(1)).current;
-  const loadWidthAnim = useRef(new Animated.Value(0)).current;
+  // Animation Values.
+  // Lazy useState rather than useRef: reading `ref.current` during render breaks
+  // React's rules (and the react-hooks/refs rule). This creates each Animated value
+  // exactly once and is safe to read while rendering.
+  const [pulseAnim] = useState(() => new Animated.Value(1));
+  const [loadWidthAnim] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     // 1. Trigger initial heavy boot haptic
     try {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    } catch (e) {}
+    } catch {}
 
-    // 2. Run database initialization
-    bootstrap();
-
-    // 3. Setup pulse animation for the logo
+    // 2. Setup pulse animation for the logo
     Animated.loop(
       Animated.sequence([
         Animated.timing(pulseAnim, {
@@ -46,25 +51,51 @@ export default function SplashScreen() {
       ])
     ).start();
 
-    // 4. Setup loader progress animation
+    // 3. Run database initialization, then leave as soon as both the work and a
+    //    minimum brand dwell are done.
+    //
+    //    This screen previously navigated on a flat 2800ms timer that ignored
+    //    bootstrap() entirely: a fast device sat waiting on nothing, and any
+    //    slowdown in migrations would have let the app navigate before the store
+    //    was populated, sending a returning user to the sign-in screen. Gating on
+    //    readiness fixes the correctness half; the floor keeps the splash from
+    //    flashing past too quickly to read.
+    let cancelled = false;
+    const startedAt = Date.now();
+
+    try {
+      bootstrap();
+    } catch (e) {
+      // A failed bootstrap must still release the user rather than strand them
+      // on the splash; 'auth' is the safe destination when there is no user.
+      console.warn('Bootstrap failed', e);
+    }
+
+    const elapsed = Date.now() - startedAt;
+    const remaining = Math.max(0, MIN_SPLASH_MS - elapsed);
+
+    // Run the progress bar over the time actually left, so it finishes as the
+    // screen leaves instead of completing early and then idling.
     Animated.timing(loadWidthAnim, {
       toValue: 1,
-      duration: 2500,
+      duration: Math.max(remaining, 250),
       useNativeDriver: false,
     }).start();
 
-    // 5. Navigate after delay
     const timer = setTimeout(() => {
-      // Re-fetch user from current state to verify
+      if (cancelled) return;
       const currentUser = useStore.getState().user;
-      if (currentUser) {
-        router.replace('/(tabs)/home');
-      } else {
-        router.replace('/auth');
-      }
-    }, 2800);
+      router.replace(currentUser ? '/(tabs)/home' : '/auth');
+    }, remaining);
 
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+    // A mount-once boot sequence. `bootstrap` and `router` are stable, and the two
+    // Animated values are created once by lazy useState; re-running on any of them
+    // would restart the splash timer and re-initialise the database mid-navigation.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const progressWidth = loadWidthAnim.interpolate({
@@ -91,7 +122,7 @@ export default function SplashScreen() {
               width={87} 
               height={87} 
               rx={23.5} 
-              fill="#1E1E1E" 
+              fill={Colors.surface} 
               fillOpacity={0.6} 
               stroke="rgba(255, 255, 255, 0.15)"
             />
@@ -130,7 +161,7 @@ export default function SplashScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#000000', // Deep OLED Black
+    backgroundColor: Colors.background, // Deep OLED Black
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: Spacing.xl * 2,
@@ -161,7 +192,7 @@ const styles = StyleSheet.create({
   },
   title: {
     ...Typography.displayLg,
-    color: '#ffffff',
+    color: Colors.text,
     fontWeight: '800',
     textAlign: 'center',
     letterSpacing: -2.0,
@@ -175,7 +206,7 @@ const styles = StyleSheet.create({
   progressBarBg: {
     height: 2,
     width: 120,
-    backgroundColor: '#353534',
+    backgroundColor: Colors.surfaceContainerHighest,
     borderRadius: Rounded.full,
     overflow: 'hidden',
   },

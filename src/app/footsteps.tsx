@@ -1,14 +1,18 @@
-import React from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Dimensions } from 'react-native';
+import React, { useCallback, useState } from 'react';
+import { Touchable } from '../shared';
+import { View, Text, StyleSheet, ScrollView, Dimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
-import { MaterialIcons, FontAwesome5 } from '@expo/vector-icons';
-import { Colors, Rounded, Typography, Spacing } from '../constants/theme';
+import { useRouter, useFocusEffect } from 'expo-router';
+import { MaterialIcons } from '@expo/vector-icons';
+import { Colors, TierColors, Overlay } from '../constants/theme';
 import Svg, { Circle } from 'react-native-svg';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useStore } from '../core/store';
+import { parseLocalDateStr } from '../utils/dateUtils';
 
 const { width } = Dimensions.get('window');
+
+const ACHIEVEMENT_COLORS = [TierColors.bronze, TierColors.silver, TierColors.gold];
 
 // Components
 const ProgressRing = ({ size, strokeWidth, progress, color, backgroundColor, children }: any) => {
@@ -45,25 +49,59 @@ const ProgressRing = ({ size, strokeWidth, progress, color, backgroundColor, chi
   );
 };
 
+const EMPTY_METRICS = { steps: 0, distance: 0, calories: 0, active_minutes: 0, daily_step_goal: 10000 };
+
 export default function FootstepsScreen() {
   const router = useRouter();
   const getDailyStepMetrics = useStore(state => state.getDailyStepMetrics);
-  const stepMetrics = getDailyStepMetrics();
-  
-  const progressPercent = Math.min(100, (stepMetrics.steps / stepMetrics.daily_step_goal) * 100);
+  const getStepStreak = useStore(state => state.getStepStreak);
+  const getTodayStepBuckets = useStore(state => state.getTodayStepBuckets);
+  const getStepAchievements = useStore(state => state.getStepAchievements);
+  const getWeeklyStepProgress = useStore(state => state.getWeeklyStepProgress);
+  const enableStepTracking = useStore(state => state.enableStepTracking);
+
+  const [stepMetrics, setStepMetrics] = useState<any>(EMPTY_METRICS);
+  const [streak, setStreak] = useState(0);
+  const [buckets, setBuckets] = useState<number[]>(Array(12).fill(0));
+  const [achievements, setAchievements] = useState<any[]>([]);
+  const [weekly, setWeekly] = useState<any[]>([]);
+
+  // The screen advertises "Live Update", so read the database on focus and poll
+  // while visible -- the background service writes to it from outside React.
+  useFocusEffect(
+    useCallback(() => {
+      const refresh = () => {
+        setStepMetrics(getDailyStepMetrics());
+        setStreak(getStepStreak());
+        setBuckets(getTodayStepBuckets());
+        setAchievements(getStepAchievements());
+        setWeekly(getWeeklyStepProgress());
+      };
+
+      // Prompt for ACTIVITY_RECOGNITION here, in the context where steps matter.
+      enableStepTracking().finally(refresh);
+      refresh();
+
+      const interval = setInterval(refresh, 15000);
+      return () => clearInterval(interval);
+    }, [getDailyStepMetrics, getStepStreak, getTodayStepBuckets, getStepAchievements, getWeeklyStepProgress, enableStepTracking])
+  );
+
+  const goal = stepMetrics.daily_step_goal || 10000;
+  const progressPercent = Math.min(100, (stepMetrics.steps / goal) * 100);
   const progressPercentDisplay = Math.floor(progressPercent);
-  const stepsRemaining = Math.max(0, stepMetrics.daily_step_goal - stepMetrics.steps);
+  const stepsRemaining = Math.max(0, goal - stepMetrics.steps);
 
   return (
     <SafeAreaView style={styles.container}>
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-          <MaterialIcons name="arrow-back" size={24} color="#fff" />
-        </TouchableOpacity>
+        <Touchable onPress={() => router.back()} style={styles.backButton}>
+          <MaterialIcons name="arrow-back" size={24} color={Colors.text} />
+        </Touchable>
         <Text style={styles.headerTitle}>FitConnect</Text>
         <View style={styles.headerRight}>
-          <MaterialIcons name="notifications-none" size={24} color="#fff" />
+          <MaterialIcons name="notifications-none" size={24} color={Colors.text} />
         </View>
       </View>
 
@@ -75,8 +113,8 @@ export default function FootstepsScreen() {
             size={240} 
             strokeWidth={16} 
             progress={progressPercent} 
-            color="#eaff00" 
-            backgroundColor="#1a1a1a"
+            color={Colors.primary} 
+            backgroundColor={Colors.surface}
           >
             <View style={styles.heroCenter}>
               <Text style={styles.heroValue}>{stepMetrics.steps.toLocaleString()}</Text>
@@ -91,18 +129,26 @@ export default function FootstepsScreen() {
         {/* 12 Day Streak */}
         <View style={styles.streakCardWrapper}>
           <LinearGradient
-            colors={['rgba(234, 255, 0, 0.05)', 'rgba(234, 255, 0, 0.15)']}
+            colors={[Overlay.primaryFaint, Overlay.primarySoft]}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
             style={styles.streakCard}
           >
             <View style={styles.streakHeader}>
-              <MaterialIcons name="local-fire-department" size={20} color="#ff6b00" />
-              <Text style={styles.streakTitle}>12 Day Streak</Text>
-              <MaterialIcons name="trending-up" size={40} color="rgba(255,255,255,0.05)" style={styles.streakBgIcon} />
+              <MaterialIcons name="local-fire-department" size={20} color={Colors.streak} />
+              <Text style={styles.streakTitle}>{streak === 1 ? '1 Day Streak' : `${streak} Day Streak`}</Text>
+              <MaterialIcons name="trending-up" size={40} color={Overlay.fill} style={styles.streakBgIcon} />
             </View>
             <Text style={styles.streakText}>
-              You're only <Text style={styles.streakHighlight}>{stepsRemaining.toLocaleString()}</Text> steps away from goal.
+              {stepsRemaining > 0 ? (
+                <>
+                  You&apos;re only <Text style={styles.streakHighlight}>{stepsRemaining.toLocaleString()}</Text> steps away from goal.
+                </>
+              ) : (
+                <>
+                  Goal reached — <Text style={styles.streakHighlight}>{stepMetrics.steps.toLocaleString()}</Text> steps today.
+                </>
+              )}
             </Text>
           </LinearGradient>
         </View>
@@ -112,7 +158,7 @@ export default function FootstepsScreen() {
           {/* Steps */}
           <View style={styles.metricCard}>
             <View style={styles.metricHeader}>
-              <MaterialIcons name="directions-walk" size={20} color="#eaff00" />
+              <MaterialIcons name="directions-walk" size={20} color={Colors.primary} />
               <Text style={styles.metricLabel}>STEPS</Text>
             </View>
             <Text style={styles.metricValue}>{stepMetrics.steps.toLocaleString()}</Text>
@@ -122,7 +168,7 @@ export default function FootstepsScreen() {
           {/* Distance */}
           <View style={styles.metricCard}>
             <View style={styles.metricHeader}>
-              <MaterialIcons name="map" size={20} color="#eaff00" />
+              <MaterialIcons name="map" size={20} color={Colors.primary} />
               <Text style={styles.metricLabel}>DISTANCE</Text>
             </View>
             <Text style={styles.metricValue}>{(stepMetrics.distance / 1000).toFixed(1)} <Text style={{fontSize: 16}}>km</Text></Text>
@@ -132,7 +178,7 @@ export default function FootstepsScreen() {
           {/* Calories */}
           <View style={styles.metricCard}>
             <View style={styles.metricHeader}>
-              <MaterialIcons name="local-fire-department" size={20} color="#eaff00" />
+              <MaterialIcons name="local-fire-department" size={20} color={Colors.primary} />
               <Text style={styles.metricLabel}>CALORIES</Text>
             </View>
             <Text style={styles.metricValue}>{Math.floor(stepMetrics.calories).toLocaleString()} <Text style={{fontSize: 16}}>kcal</Text></Text>
@@ -142,7 +188,7 @@ export default function FootstepsScreen() {
           {/* Active Min */}
           <View style={styles.metricCard}>
             <View style={styles.metricHeader}>
-              <MaterialIcons name="timer" size={20} color="#eaff00" />
+              <MaterialIcons name="timer" size={20} color={Colors.primary} />
               <Text style={styles.metricLabel}>ACTIVE MIN</Text>
             </View>
             <Text style={styles.metricValue}>{stepMetrics.active_minutes} <Text style={{fontSize: 16}}>m</Text></Text>
@@ -152,35 +198,36 @@ export default function FootstepsScreen() {
 
         {/* Today's Activity */}
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Today's Activity</Text>
+          <Text style={styles.sectionTitle}>Today&apos;s Activity</Text>
           <Text style={styles.liveUpdate}>Live Update</Text>
         </View>
         <View style={styles.activityCard}>
           <View style={styles.chartContainer}>
-            {/* Mock Chart Bars */}
-            {[2, 3, 2, 4, 6, 12, 10, 6, 5, 3, 2, 1].map((val, i) => {
+            {/* Steps per 2-hour slot, from today's StepEvents log */}
+            {buckets.map((val, i) => {
               const currentHour = new Date().getHours();
               const currentBarIndex = Math.floor(currentHour / 2); // 12 bars for 24 hours
               const isPeak = i === Math.min(11, currentBarIndex);
-              const height = val * 10;
+              const peakValue = Math.max(...buckets, 1);
+              const height = Math.round((val / peakValue) * 110);
               return (
                 <View key={i} style={styles.barWrapper}>
                   {isPeak && (
                     <LinearGradient
-                      colors={['rgba(234, 255, 0, 0.4)', 'transparent']}
+                      colors={[Overlay.primaryBorder, 'transparent']}
                       style={[StyleSheet.absoluteFill, { bottom: 0, height: height + 20, width: 24, borderRadius: 12, marginLeft: -6 }]}
                     />
                   )}
-                  <View style={[styles.bar, { height, backgroundColor: isPeak ? '#eaff00' : '#222' }]} />
+                  <View style={[styles.bar, { height: Math.max(height, 2), backgroundColor: isPeak ? Colors.primary : Colors.surfaceContainer }]} />
                 </View>
               );
             })}
           </View>
           <View style={styles.chartLabels}>
-            <Text style={styles.chartLabelText}>8 AM</Text>
-            <Text style={styles.chartLabelText}>1 PM</Text>
+            <Text style={styles.chartLabelText}>12 AM</Text>
+            <Text style={styles.chartLabelText}>6 AM</Text>
+            <Text style={styles.chartLabelText}>12 PM</Text>
             <Text style={styles.chartLabelText}>6 PM</Text>
-            <Text style={styles.chartLabelText}>11 PM</Text>
           </View>
         </View>
 
@@ -193,17 +240,19 @@ export default function FootstepsScreen() {
           {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((day, i) => {
             const todayIndex = (new Date().getDay() + 6) % 7; // Monday = 0, Sunday = 6
             const isToday = i === todayIndex;
+            const dayData = weekly[i];
+            const goalMet = dayData ? dayData.goalMet : false;
             return (
               <View key={i} style={styles.weeklyDayItem}>
                 {isToday && (
-                  <MaterialIcons name="star" size={14} color="#eaff00" style={styles.weeklyStar} />
+                  <MaterialIcons name="star" size={14} color={Colors.primary} style={styles.weeklyStar} />
                 )}
-                <View style={[styles.dayCircle, isToday && styles.dayCircleActive]}>
-                  <Text style={[styles.dayText, isToday && styles.dayTextActive]}>{day}</Text>
+                <View style={[styles.dayCircle, isToday && styles.dayCircleActive, goalMet && styles.dayCircleComplete]}>
+                  <Text style={[styles.dayText, (isToday || goalMet) && styles.dayTextActive]}>{day}</Text>
                 </View>
                 <View style={styles.dayLineContainer}>
-                  {isToday ? (
-                    <LinearGradient colors={['#eaff00', 'transparent']} style={styles.dayLineActive} />
+                  {goalMet ? (
+                    <LinearGradient colors={[Colors.primary, 'transparent']} style={styles.dayLineActive} />
                   ) : (
                     <View style={styles.dayLine} />
                   )}
@@ -216,35 +265,33 @@ export default function FootstepsScreen() {
         {/* Achievements */}
         <Text style={[styles.sectionTitle, { marginTop: 30, marginBottom: 15 }]}>Achievements</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.achievementsScroll}>
-          <View style={styles.achievementCard}>
-            <View style={[styles.achievementIconBg, { backgroundColor: '#8892b0' }]}>
-              <MaterialIcons name="military-tech" size={32} color="#eaff00" />
-            </View>
-            <Text style={styles.achievementTitle}>First 5K</Text>
-            <Text style={styles.achievementDate}>UNLOCKED JAN 12</Text>
-          </View>
-
-          <View style={styles.achievementCard}>
-            <View style={[styles.achievementIconBg, { backgroundColor: '#f59e0b' }]}>
-              <MaterialIcons name="emoji-events" size={32} color="#fff" />
-            </View>
-            <Text style={styles.achievementTitle}>10K Champ</Text>
-            <Text style={styles.achievementDate}>UNLOCKED FEB 02</Text>
-          </View>
-
-          <View style={[styles.achievementCard, { opacity: 0.5 }]}>
-            <View style={[styles.achievementIconBg, { backgroundColor: '#3b82f6' }]} />
-            <Text style={styles.achievementTitle}>Half Marathon</Text>
-            <Text style={styles.achievementDate}>LOCKED</Text>
-          </View>
+          {achievements.map((a, idx) => {
+            const unlocked = !!a.unlockedAt;
+            const unlockedLabel = unlocked
+              ? `UNLOCKED ${parseLocalDateStr(a.unlockedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }).toUpperCase()}`
+              : `${a.threshold.toLocaleString()} STEPS`;
+            return (
+              <View key={a.id} style={[styles.achievementCard, !unlocked && { opacity: 0.5 }]}>
+                <View style={[styles.achievementIconBg, { backgroundColor: unlocked ? ACHIEVEMENT_COLORS[idx % ACHIEVEMENT_COLORS.length] : Colors.textFixedDark }]}>
+                  <MaterialIcons
+                    name={unlocked ? 'emoji-events' : 'lock-outline'}
+                    size={32}
+                    color={unlocked ? Colors.text : Colors.outline}
+                  />
+                </View>
+                <Text style={styles.achievementTitle}>{a.title}</Text>
+                <Text style={styles.achievementDate}>{unlockedLabel}</Text>
+              </View>
+            );
+          })}
         </ScrollView>
 
         {/* Widget Preview */}
         <Text style={[styles.sectionTitle, { marginTop: 30, marginBottom: 15 }]}>Widget Preview</Text>
         <View style={styles.widgetPreviewWrapper}>
           <View style={styles.widgetBox}>
-            <ProgressRing size={90} strokeWidth={8} progress={progressPercent} color="#eaff00" backgroundColor="#222">
-              <MaterialIcons name="directions-walk" size={24} color="#eaff00" />
+            <ProgressRing size={90} strokeWidth={8} progress={progressPercent} color={Colors.primary} backgroundColor={Colors.surfaceContainer}>
+              <MaterialIcons name="directions-walk" size={24} color={Colors.primary} />
             </ProgressRing>
             <Text style={styles.widgetValue}>{stepMetrics.steps.toLocaleString()}</Text>
             <Text style={styles.widgetLabel}>STEPS</Text>
@@ -259,7 +306,7 @@ export default function FootstepsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#000000',
+    backgroundColor: Colors.background,
   },
   header: {
     flexDirection: 'row',
@@ -272,7 +319,7 @@ const styles = StyleSheet.create({
     padding: 5,
   },
   headerTitle: {
-    color: '#fff',
+    color: Colors.text,
     fontFamily: 'Inter-Bold',
     fontSize: 18,
   },
@@ -292,13 +339,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   heroValue: {
-    color: '#fff',
+    color: Colors.text,
     fontFamily: 'Inter-Black',
     fontSize: 36,
     letterSpacing: -1,
   },
   heroLabel: {
-    color: '#a0a0a0',
+    color: Colors.textSecondary,
     fontFamily: 'Inter-Medium',
     fontSize: 12,
     letterSpacing: 2,
@@ -306,15 +353,15 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   heroBadge: {
-    backgroundColor: 'rgba(234, 255, 0, 0.1)',
+    backgroundColor: Overlay.primarySoft,
     borderWidth: 1,
-    borderColor: 'rgba(234, 255, 0, 0.3)',
+    borderColor: Overlay.primaryBorder,
     borderRadius: 20,
     paddingHorizontal: 12,
     paddingVertical: 4,
   },
   heroBadgeText: {
-    color: '#eaff00',
+    color: Colors.primary,
     fontFamily: 'Inter-SemiBold',
     fontSize: 12,
   },
@@ -325,7 +372,7 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     padding: 20,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
+    borderColor: Overlay.fill,
     overflow: 'hidden',
   },
   streakHeader: {
@@ -334,7 +381,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   streakTitle: {
-    color: '#fff',
+    color: Colors.text,
     fontFamily: 'Inter-Bold',
     fontSize: 16,
     marginLeft: 8,
@@ -345,13 +392,13 @@ const styles = StyleSheet.create({
     top: -10,
   },
   streakText: {
-    color: '#a0a0a0',
+    color: Colors.textSecondary,
     fontFamily: 'Inter-Regular',
     fontSize: 14,
     lineHeight: 20,
   },
   streakHighlight: {
-    color: '#eaff00',
+    color: Colors.primary,
     fontFamily: 'Inter-Bold',
   },
   metricsGrid: {
@@ -362,11 +409,11 @@ const styles = StyleSheet.create({
   },
   metricCard: {
     width: (width - 40 - 12) / 2, // 2 columns with 12px gap
-    backgroundColor: '#111',
+    backgroundColor: Colors.surfaceDim,
     borderRadius: 16,
     padding: 16,
     borderWidth: 1,
-    borderColor: '#222',
+    borderColor: Colors.surfaceContainer,
   },
   metricHeader: {
     flexDirection: 'row',
@@ -374,20 +421,20 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   metricLabel: {
-    color: '#fff',
+    color: Colors.text,
     fontFamily: 'Inter-Bold',
     fontSize: 10,
     letterSpacing: 1,
     marginLeft: 6,
   },
   metricValue: {
-    color: '#fff',
+    color: Colors.text,
     fontFamily: 'Inter-Bold',
     fontSize: 24,
     marginBottom: 4,
   },
   metricSubtext: {
-    color: '#888',
+    color: Colors.textTertiary,
     fontFamily: 'Inter-Medium',
     fontSize: 12,
   },
@@ -398,21 +445,21 @@ const styles = StyleSheet.create({
     marginBottom: 15,
   },
   sectionTitle: {
-    color: '#fff',
+    color: Colors.text,
     fontFamily: 'Inter-SemiBold',
     fontSize: 16,
   },
   liveUpdate: {
-    color: '#eaff00',
+    color: Colors.primary,
     fontFamily: 'Inter-SemiBold',
     fontSize: 13,
   },
   activityCard: {
-    backgroundColor: '#111',
+    backgroundColor: Colors.surfaceDim,
     borderRadius: 20,
     padding: 20,
     borderWidth: 1,
-    borderColor: '#222',
+    borderColor: Colors.surfaceContainer,
   },
   chartContainer: {
     flexDirection: 'row',
@@ -436,7 +483,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   chartLabelText: {
-    color: '#888',
+    color: Colors.textTertiary,
     fontFamily: 'Inter-Medium',
     fontSize: 12,
   },
@@ -457,25 +504,29 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: '#111',
+    backgroundColor: Colors.surfaceDim,
     borderWidth: 1,
-    borderColor: '#333',
+    borderColor: Colors.surfaceContainerHighest,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 8,
     zIndex: 2,
   },
   dayCircleActive: {
-    borderColor: '#eaff00',
+    borderColor: Colors.primary,
     borderWidth: 1.5,
   },
+  dayCircleComplete: {
+    backgroundColor: Overlay.primarySoft,
+    borderColor: Colors.primary,
+  },
   dayText: {
-    color: '#888',
+    color: Colors.textTertiary,
     fontFamily: 'Inter-Bold',
     fontSize: 12,
   },
   dayTextActive: {
-    color: '#fff',
+    color: Colors.text,
   },
   dayLineContainer: {
     height: 30,
@@ -485,7 +536,7 @@ const styles = StyleSheet.create({
   dayLine: {
     width: 4,
     height: 20,
-    backgroundColor: '#222',
+    backgroundColor: Colors.surfaceContainer,
     borderRadius: 2,
   },
   dayLineActive: {
@@ -498,12 +549,12 @@ const styles = StyleSheet.create({
   },
   achievementCard: {
     width: 130,
-    backgroundColor: '#111',
+    backgroundColor: Colors.surfaceDim,
     borderRadius: 16,
     padding: 16,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#222',
+    borderColor: Colors.surfaceContainer,
   },
   achievementIconBg: {
     width: 60,
@@ -514,14 +565,14 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   achievementTitle: {
-    color: '#fff',
+    color: Colors.text,
     fontFamily: 'Inter-Bold',
     fontSize: 14,
     marginBottom: 6,
     textAlign: 'center',
   },
   achievementDate: {
-    color: '#888',
+    color: Colors.textTertiary,
     fontFamily: 'Inter-SemiBold',
     fontSize: 9,
     letterSpacing: 0.5,
@@ -534,21 +585,21 @@ const styles = StyleSheet.create({
   widgetBox: {
     width: 160,
     height: 160,
-    backgroundColor: '#111',
+    backgroundColor: Colors.surfaceDim,
     borderRadius: 32,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: '#222',
+    borderColor: Colors.surfaceContainer,
   },
   widgetValue: {
-    color: '#fff',
+    color: Colors.text,
     fontFamily: 'Inter-Black',
     fontSize: 22,
     marginTop: 8,
   },
   widgetLabel: {
-    color: '#888',
+    color: Colors.textTertiary,
     fontFamily: 'Inter-Medium',
     fontSize: 10,
     letterSpacing: 1,

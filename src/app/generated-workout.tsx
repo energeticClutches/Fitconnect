@@ -1,5 +1,7 @@
-import React, { useEffect, useState, useMemo } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, SafeAreaView, Modal, TextInput, Alert } from 'react-native';
+import React, { useCallback, useState, useMemo } from 'react';
+import { Touchable, useActiveSessionGuard } from '../shared';
+import { Colors, Overlay } from '../constants/theme';
+import { View, Text, StyleSheet, ScrollView, SafeAreaView, Modal, TextInput } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { MaterialIcons } from '@expo/vector-icons';
 import { GlassCard } from '../shared/GlassCard';
@@ -11,9 +13,11 @@ export default function GeneratedWorkoutScreen() {
   const { config } = useLocalSearchParams<{ config: string }>();
   const saveGeneratedTemplate = useStore(s => s.saveGeneratedTemplate);
   const startGeneratedWorkout = useStore(s => s.startGeneratedWorkout);
-  const activeSession = useStore(s => s.activeSession);
+  const { guard, sheet } = useActiveSessionGuard();
 
-  const [workout, setWorkout] = useState<GeneratedWorkout | null>(null);
+  // Bumped by the regenerate button. Generation is random, so the token is what makes
+  // "give me another one" a distinct input rather than a repeat of the same memo key.
+  const [regenerateToken, setRegenerateToken] = useState(0);
   const [showSaveModal, setShowSaveModal] = useState(false);
   const [templateName, setTemplateName] = useState('');
 
@@ -21,26 +25,27 @@ export default function GeneratedWorkoutScreen() {
     if (!config) return null;
     try {
       return JSON.parse(config) as BuilderConfig;
-    } catch (e) {
+    } catch {
       return null;
     }
   }, [config]);
 
-  const generate = () => {
-    if (parsedConfig) {
-      const generated = WorkoutBuilderEngine.generate(parsedConfig);
-      setWorkout(generated);
-    }
-  };
+  // Derived from the config (plus the regenerate token) instead of being produced by
+  // an effect that wrote straight back into state on mount.
+  const workout = useMemo<GeneratedWorkout | null>(
+    () => (parsedConfig ? WorkoutBuilderEngine.generate(parsedConfig) : null),
+    // regenerateToken is a deliberate cache-buster. The generator shuffles, so the
+    // same config must be able to produce a different workout on Regenerate.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [parsedConfig, regenerateToken]
+  );
 
-  useEffect(() => {
-    generate();
-  }, [parsedConfig]);
+  const generate = useCallback(() => setRegenerateToken(t => t + 1), []);
 
   if (!workout) {
     return (
       <SafeAreaView style={styles.container}>
-        <Text style={{color: '#fff', padding: 20}}>Loading...</Text>
+        <Text style={{color: Colors.text, padding: 20}}>Loading...</Text>
       </SafeAreaView>
     );
   }
@@ -57,19 +62,10 @@ export default function GeneratedWorkoutScreen() {
   };
 
   const handleStart = () => {
-    if (activeSession) {
-      Alert.alert(
-        "Workout in Progress",
-        "You already have a workout running. Please finish or cancel it before starting a new one.",
-        [
-          { text: "Cancel", style: "cancel" },
-          { text: "Resume Workout", onPress: () => router.push('/active-session') }
-        ]
-      );
-      return;
-    }
-    startGeneratedWorkout(workout);
-    router.push('/active-session');
+    guard(() => {
+      startGeneratedWorkout(workout);
+      router.push('/active-session');
+    });
   };
 
   return (
@@ -86,29 +82,29 @@ export default function GeneratedWorkoutScreen() {
               value={templateName}
               onChangeText={setTemplateName}
               placeholder="e.g. My Custom Leg Day"
-              placeholderTextColor="#666"
+              placeholderTextColor={Colors.outline}
             />
 
             <View style={styles.modalBtnRow}>
-              <TouchableOpacity style={styles.modalBtnSecondary} onPress={() => setShowSaveModal(false)}>
+              <Touchable style={styles.modalBtnSecondary} onPress={() => setShowSaveModal(false)}>
                 <Text style={styles.modalBtnSecondaryText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.modalBtnPrimary} onPress={confirmSave}>
+              </Touchable>
+              <Touchable style={styles.modalBtnPrimary} onPress={confirmSave}>
                 <Text style={styles.modalBtnPrimaryText}>Save</Text>
-              </TouchableOpacity>
+              </Touchable>
             </View>
           </GlassCard>
         </View>
       </Modal>
 
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-          <MaterialIcons name="arrow-back" size={24} color="#fff" />
-        </TouchableOpacity>
+        <Touchable onPress={() => router.back()} style={styles.backButton}>
+          <MaterialIcons name="arrow-back" size={24} color={Colors.text} />
+        </Touchable>
         <Text style={styles.title}>Your Workout</Text>
-        <TouchableOpacity onPress={generate} style={styles.regenButton}>
-          <MaterialIcons name="refresh" size={24} color="#eaff00" />
-        </TouchableOpacity>
+        <Touchable onPress={generate} style={styles.regenButton}>
+          <MaterialIcons name="refresh" size={24} color={Colors.primary} />
+        </Touchable>
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
@@ -118,11 +114,11 @@ export default function GeneratedWorkoutScreen() {
           
           <View style={styles.statsRow}>
             <View style={styles.statChip}>
-              <MaterialIcons name="schedule" size={16} color="#000" />
+              <MaterialIcons name="schedule" size={16} color={Colors.background} />
               <Text style={styles.statChipText}>{workout.estimatedDuration} Min</Text>
             </View>
             <View style={styles.statChip}>
-              <MaterialIcons name="fitness-center" size={16} color="#000" />
+              <MaterialIcons name="fitness-center" size={16} color={Colors.background} />
               <Text style={styles.statChipText}>{workout.exercises.length} Exercises</Text>
             </View>
           </View>
@@ -134,7 +130,7 @@ export default function GeneratedWorkoutScreen() {
           <GlassCard key={idx} style={styles.exerciseCard}>
             <View style={styles.exHeader}>
               <View style={styles.exIconWrap}>
-                <MaterialIcons name={ex.iconName as any || 'fitness-center'} size={24} color="#eaff00" />
+                <MaterialIcons name={ex.iconName as any || 'fitness-center'} size={24} color={Colors.primary} />
               </View>
               <View style={styles.exInfo}>
                 <Text style={styles.exName}>{ex.name}</Text>
@@ -161,13 +157,15 @@ export default function GeneratedWorkoutScreen() {
       </ScrollView>
 
       <View style={styles.footer}>
-        <TouchableOpacity style={styles.secondaryBtn} onPress={handleSaveClick}>
+        <Touchable style={styles.secondaryBtn} onPress={handleSaveClick}>
           <Text style={styles.secondaryBtnText}>Save Template</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.primaryBtn} onPress={handleStart}>
+        </Touchable>
+        <Touchable style={styles.primaryBtn} onPress={handleStart}>
           <Text style={styles.primaryBtnText}>Start Workout</Text>
-        </TouchableOpacity>
+        </Touchable>
       </View>
+
+      {sheet}
     </SafeAreaView>
   );
 }
@@ -175,7 +173,7 @@ export default function GeneratedWorkoutScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#121212',
+    backgroundColor: Colors.surfaceDim,
   },
   header: {
     flexDirection: 'row',
@@ -189,7 +187,7 @@ const styles = StyleSheet.create({
     marginLeft: -8,
   },
   title: {
-    color: '#fff',
+    color: Colors.text,
     fontSize: 20,
     fontFamily: 'Inter-Bold',
   },
@@ -205,13 +203,13 @@ const styles = StyleSheet.create({
     marginBottom: 30,
   },
   workoutName: {
-    color: '#fff',
+    color: Colors.text,
     fontSize: 28,
     fontFamily: 'Inter-Black',
     marginBottom: 8,
   },
   workoutDesc: {
-    color: '#a0a0a0',
+    color: Colors.textSecondary,
     fontSize: 14,
     fontFamily: 'Inter-Regular',
     marginBottom: 16,
@@ -223,19 +221,19 @@ const styles = StyleSheet.create({
   statChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#eaff00',
+    backgroundColor: Colors.primary,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 20,
     gap: 4,
   },
   statChipText: {
-    color: '#000',
+    color: Colors.background,
     fontFamily: 'Inter-SemiBold',
     fontSize: 12,
   },
   sectionTitle: {
-    color: '#fff',
+    color: Colors.text,
     fontSize: 18,
     fontFamily: 'Inter-SemiBold',
     marginBottom: 15,
@@ -253,7 +251,7 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 24,
-    backgroundColor: '#2a2a2a',
+    backgroundColor: Colors.surfaceContainerHigh,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 12,
@@ -262,20 +260,20 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   exName: {
-    color: '#fff',
+    color: Colors.text,
     fontSize: 16,
     fontFamily: 'Inter-SemiBold',
     marginBottom: 4,
   },
   exMuscle: {
-    color: '#a0a0a0',
+    color: Colors.textSecondary,
     fontSize: 12,
     fontFamily: 'Inter-Medium',
   },
   exDetails: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    backgroundColor: '#1a1a1a',
+    backgroundColor: Colors.surface,
     padding: 12,
     borderRadius: 12,
   },
@@ -284,13 +282,13 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   detailLabel: {
-    color: '#a0a0a0',
+    color: Colors.textSecondary,
     fontSize: 11,
     fontFamily: 'Inter-Medium',
     marginBottom: 4,
   },
   detailValue: {
-    color: '#fff',
+    color: Colors.text,
     fontSize: 14,
     fontFamily: 'Inter-Bold',
   },
@@ -302,20 +300,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     padding: 20,
     paddingBottom: 30, // SafeArea allowance
-    backgroundColor: '#121212',
+    backgroundColor: Colors.surfaceDim,
     borderTopWidth: 1,
-    borderTopColor: '#2a2a2a',
+    borderTopColor: Colors.surfaceContainerHigh,
     gap: 12,
   },
   secondaryBtn: {
     flex: 1,
     padding: 16,
     borderRadius: 12,
-    backgroundColor: '#2a2a2a',
+    backgroundColor: Colors.surfaceContainerHigh,
     alignItems: 'center',
   },
   secondaryBtnText: {
-    color: '#fff',
+    color: Colors.text,
     fontFamily: 'Inter-SemiBold',
     fontSize: 16,
   },
@@ -323,17 +321,17 @@ const styles = StyleSheet.create({
     flex: 1,
     padding: 16,
     borderRadius: 12,
-    backgroundColor: '#eaff00',
+    backgroundColor: Colors.primary,
     alignItems: 'center',
   },
   primaryBtnText: {
-    color: '#000',
+    color: Colors.background,
     fontFamily: 'Inter-Bold',
     fontSize: 16,
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.7)',
+    backgroundColor: Overlay.scrim,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
@@ -344,14 +342,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   modalTitle: {
-    color: '#fff',
+    color: Colors.text,
     fontSize: 22,
     fontFamily: 'Inter-Bold',
     marginBottom: 8,
     textAlign: 'center',
   },
   modalText: {
-    color: '#a0a0a0',
+    color: Colors.textSecondary,
     fontSize: 15,
     fontFamily: 'Inter-Medium',
     textAlign: 'center',
@@ -366,37 +364,37 @@ const styles = StyleSheet.create({
   modalBtnSecondary: {
     flex: 1,
     padding: 14,
-    backgroundColor: '#2a2a2a',
+    backgroundColor: Colors.surfaceContainerHigh,
     borderRadius: 12,
     alignItems: 'center',
   },
   modalBtnSecondaryText: {
-    color: '#fff',
+    color: Colors.text,
     fontFamily: 'Inter-SemiBold',
     fontSize: 15,
   },
   modalBtnPrimary: {
     flex: 1,
     padding: 14,
-    backgroundColor: '#eaff00',
+    backgroundColor: Colors.primary,
     borderRadius: 12,
     alignItems: 'center',
   },
   modalBtnPrimaryText: {
-    color: '#000',
+    color: Colors.background,
     fontFamily: 'Inter-Bold',
     fontSize: 15,
   },
   textInput: {
     width: '100%',
-    backgroundColor: '#1a1a1a',
-    color: '#fff',
+    backgroundColor: Colors.surface,
+    color: Colors.text,
     borderRadius: 12,
     padding: 16,
     fontSize: 16,
     fontFamily: 'Inter-Medium',
     marginBottom: 24,
     borderWidth: 1,
-    borderColor: '#333',
+    borderColor: Colors.surfaceContainerHighest,
   }
 });

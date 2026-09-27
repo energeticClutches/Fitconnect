@@ -1,20 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { 
-  StyleSheet, 
-  Text, 
-  View, 
-  ScrollView,
-  Platform,
-  Modal,
-  TextInput,
-  TouchableOpacity,
-  Alert
-} from 'react-native';
+import { AnimatedNumber, Celebrate, Reveal, Toast, Touchable } from '../shared';
+import { StyleSheet, Text, View, ScrollView, Platform, Modal, TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useStore } from '../core/store';
-import { Colors, Rounded, Typography, Spacing } from '../constants/theme';
+import { Colors, Rounded, Typography, Spacing, Overlay } from '../constants/theme';
 import { GlassCard } from '../shared/GlassCard';
 import { toDisplayWeight } from '../utils/unitConversion';
 import { Button } from '../shared/Button';
@@ -27,12 +18,13 @@ export default function WorkoutCompletion() {
 
   const [showSaveModal, setShowSaveModal] = useState(false);
   const [templateName, setTemplateName] = useState('');
+  const [savedToast, setSavedToast] = useState(false);
 
   useEffect(() => {
     if (!metrics) {
       router.replace('/(tabs)/home');
     }
-  }, [metrics]);
+  }, [metrics, router]);
 
   const formatDuration = (totalSecs: number) => {
     const hrs = Math.floor(totalSecs / 3600);
@@ -54,7 +46,7 @@ export default function WorkoutCompletion() {
     if (!metrics) return;
     saveSessionAsTemplate(metrics.sessionId, templateName || 'Saved Session');
     setShowSaveModal(false);
-    Alert.alert('Saved!', 'Your workout has been saved to your templates.');
+    setSavedToast(true);
   };
 
   if (!metrics) return null;
@@ -64,37 +56,56 @@ export default function WorkoutCompletion() {
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         {/* Victory Trophy Header */}
         <View style={styles.header}>
-          <View style={styles.trophyBg}>
+          <Celebrate style={styles.trophyBg}>
             <MaterialIcons name="emoji-events" size={48} color={Colors.primary} />
-          </View>
-          <Text style={styles.title}>Workout Crushed!</Text>
-          <Text style={styles.subtitle}>Upper Body Power Phase</Text>
+          </Celebrate>
+          <Reveal index={0}>
+            <Text style={styles.title}>Workout Crushed!</Text>
+          </Reveal>
+          <Reveal index={1}>
+            <Text style={styles.subtitle}>{metrics.name}</Text>
+          </Reveal>
         </View>
 
         {/* Summary Bento Grid */}
         <View style={styles.bentoGrid}>
           {/* Duration widget */}
-          <GlassCard style={styles.bentoItem}>
+          <Reveal index={0} style={styles.bentoItem}>
+          <GlassCard style={styles.bentoFill} gradient>
             <MaterialIcons name="timer" size={24} color={Colors.primary} style={styles.bentoIcon} />
             <Text style={styles.bentoLabel}>Duration</Text>
             <Text style={styles.bentoValue}>{formatDuration(metrics.durationSeconds)}</Text>
           </GlassCard>
+          </Reveal>
 
           {/* Volume widget */}
-          <GlassCard style={styles.bentoItem}>
+          <Reveal index={1} style={styles.bentoItem}>
+          <GlassCard style={styles.bentoFill} gradient>
             <MaterialIcons name="fitness-center" size={24} color={Colors.primary} style={styles.bentoIcon} />
             <Text style={styles.bentoLabel}>Total Volume</Text>
-            <Text style={styles.bentoValue}>
-              {(() => {
-                const dispVol = toDisplayWeight(metrics.totalVolume, user?.weightUnit);
-                return dispVol >= 1000 ? `${(dispVol / 1000).toFixed(1)}k` : dispVol;
-              })()}
-              <Text style={styles.bentoUnit}> {user?.weightUnit}</Text>
-            </Text>
+            {(() => {
+              const dispVol = toDisplayWeight(metrics.totalVolume, user?.weightUnit);
+              const overThousand = dispVol >= 1000;
+              return (
+                <View style={styles.bentoValueRow}>
+                  {/* The volume tally is the headline number of the whole
+                      screen, so it counts up rather than simply appearing. */}
+                  <AnimatedNumber
+                    value={overThousand ? dispVol / 1000 : dispVol}
+                    decimals={overThousand ? 1 : 0}
+                    suffix={overThousand ? 'k' : ''}
+                    style={styles.bentoValue}
+                  />
+                  <Text style={styles.bentoUnit}> {user?.weightUnit}</Text>
+                </View>
+              );
+            })()}
           </GlassCard>
+          </Reveal>
 
           {/* PR Achievements list (Full width bento) */}
-          <GlassCard style={[styles.bentoItem, styles.bentoDouble]} glow={metrics.newPrCount > 0}>
+          <Reveal index={2} style={[styles.bentoItem, styles.bentoDouble]}>
+          <GlassCard style={styles.bentoFillWide} glow={metrics.newPrCount > 0} gradient>
             <View style={styles.prHeaderRow}>
               <View style={styles.prIconTitle}>
                 <MaterialIcons name="local-fire-department" size={24} color={Colors.primary} />
@@ -124,9 +135,11 @@ export default function WorkoutCompletion() {
               )}
             </View>
           </GlassCard>
+          </Reveal>
 
           {/* Intensity Rating indicator */}
-          <GlassCard style={[styles.bentoItem, styles.bentoDouble]}>
+          <Reveal index={3} style={[styles.bentoItem, styles.bentoDouble]}>
+          <GlassCard style={styles.bentoFillWide} gradient>
             <View style={styles.intensityRow}>
               <Text style={styles.intensityLabel}>Intensity</Text>
               <View style={styles.ratingBars}>
@@ -145,6 +158,7 @@ export default function WorkoutCompletion() {
               </View>
             </View>
           </GlassCard>
+          </Reveal>
         </View>
 
         {/* Sync Info / Done button */}
@@ -156,8 +170,10 @@ export default function WorkoutCompletion() {
           
           <Button
             title="Save as Template"
+            variant="secondary"
+            icon="bookmark-border"
             onPress={() => setShowSaveModal(true)}
-            style={[styles.doneBtn, { backgroundColor: '#1a1a1a', borderWidth: 1, borderColor: '#333' }]}
+            style={styles.doneBtn}
           />
           
           <Button
@@ -180,21 +196,28 @@ export default function WorkoutCompletion() {
                 value={templateName}
                 onChangeText={setTemplateName}
                 placeholder="e.g. Awesome Arm Day"
-                placeholderTextColor="#666"
+                placeholderTextColor={Colors.outline}
               />
 
               <View style={styles.modalBtnRow}>
-                <TouchableOpacity style={styles.modalBtnSecondary} onPress={() => setShowSaveModal(false)}>
+                <Touchable style={styles.modalBtnSecondary} onPress={() => setShowSaveModal(false)}>
                   <Text style={styles.modalBtnSecondaryText}>Cancel</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.modalBtnPrimary} onPress={handleSaveTemplate}>
+                </Touchable>
+                <Touchable style={styles.modalBtnPrimary} onPress={handleSaveTemplate}>
                   <Text style={styles.modalBtnPrimaryText}>Save</Text>
-                </TouchableOpacity>
+                </Touchable>
               </View>
             </GlassCard>
           </View>
         </Modal>
       </ScrollView>
+
+      <Toast
+        visible={savedToast}
+        message="Saved to your templates"
+        icon="bookmark-added"
+        onHide={() => setSavedToast(false)}
+      />
     </SafeAreaView>
   );
 }
@@ -202,7 +225,7 @@ export default function WorkoutCompletion() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#000000',
+    backgroundColor: Colors.background,
   },
   scrollContent: {
     paddingHorizontal: Spacing.marginMobile,
@@ -220,7 +243,7 @@ const styles = StyleSheet.create({
     width: 96,
     height: 96,
     borderRadius: Rounded.full,
-    backgroundColor: 'rgba(202, 243, 0, 0.08)',
+    backgroundColor: Overlay.primaryFaint,
     borderColor: Colors.primary,
     borderWidth: 2,
     alignItems: 'center',
@@ -237,7 +260,7 @@ const styles = StyleSheet.create({
   },
   title: {
     ...Typography.displayLg,
-    color: '#ffffff',
+    color: Colors.text,
     fontWeight: '800',
     textAlign: 'center',
     letterSpacing: -1.5,
@@ -252,18 +275,19 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: Spacing.gutter,
   },
+  // Grid cell. flexBasis + flexGrow rather than `flex: 1`: with flexWrap and
+  // auto-height children, `flex: 1` (which implies flexBasis: 0) made Yoga
+  // under-measure the wrapping container, so the footer was laid out over the
+  // top of these cards. The same applies to the card nested inside, which is
+  // why `bentoFill` sets width rather than flex.
   bentoItem: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: '45%',
     minWidth: '45%',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: Spacing.md,
-    gap: 4,
   },
   bentoDouble: {
+    flexBasis: '100%',
     minWidth: '100%',
-    alignItems: 'stretch',
-    paddingHorizontal: Spacing.md,
   },
   bentoIcon: {
     marginBottom: 2,
@@ -273,9 +297,27 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     textTransform: 'uppercase',
   },
+  bentoFill: {
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: Spacing.md,
+    gap: 4,
+  },
+  bentoFillWide: {
+    width: '100%',
+    alignItems: 'stretch',
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.md,
+    gap: 4,
+  },
+  bentoValueRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+  },
   bentoValue: {
     ...Typography.headlineMd,
-    color: '#ffffff',
+    color: Colors.text,
     fontWeight: '700',
   },
   bentoUnit: {
@@ -287,7 +329,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    borderBottomColor: 'rgba(255, 255, 255, 0.08)',
+    borderBottomColor: Overlay.hairline,
     borderBottomWidth: 1,
     paddingBottom: Spacing.xs,
     marginBottom: Spacing.xs,
@@ -299,7 +341,7 @@ const styles = StyleSheet.create({
   },
   prHeaderTitle: {
     ...Typography.labelMd,
-    color: '#ffffff',
+    color: Colors.text,
     textTransform: 'uppercase',
     fontWeight: '700',
   },
@@ -324,7 +366,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingVertical: Spacing.base,
-    borderBottomColor: 'rgba(255, 255, 255, 0.03)',
+    borderBottomColor: Overlay.fill,
     borderBottomWidth: 1,
   },
   prExName: {
@@ -343,7 +385,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   newPrBadge: {
-    backgroundColor: 'rgba(202, 243, 0, 0.2)',
+    backgroundColor: Overlay.primaryGlow,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: Rounded.sm,
@@ -351,7 +393,7 @@ const styles = StyleSheet.create({
   newPrBadgeText: {
     color: Colors.primary,
     fontSize: 8,
-    fontWeight: '700',
+    fontWeight: '700', fontFamily: 'Inter-Bold',
   },
   emptyPrText: {
     ...Typography.bodyMd,
@@ -379,7 +421,7 @@ const styles = StyleSheet.create({
     width: 24,
     height: 8,
     borderRadius: Rounded.full,
-    backgroundColor: '#353534',
+    backgroundColor: Colors.surfaceContainerHighest,
   },
   ratingBarFilled: {
     backgroundColor: Colors.primary,
@@ -404,7 +446,7 @@ const styles = StyleSheet.create({
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.7)',
+    backgroundColor: Overlay.scrim,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
@@ -415,14 +457,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   modalTitle: {
-    color: '#fff',
+    color: Colors.text,
     fontSize: 22,
     fontFamily: 'Inter-Bold',
     marginBottom: 8,
     textAlign: 'center',
   },
   modalText: {
-    color: '#a0a0a0',
+    color: Colors.textSecondary,
     fontSize: 15,
     fontFamily: 'Inter-Medium',
     textAlign: 'center',
@@ -437,37 +479,37 @@ const styles = StyleSheet.create({
   modalBtnSecondary: {
     flex: 1,
     padding: 14,
-    backgroundColor: '#2a2a2a',
+    backgroundColor: Colors.surfaceContainerHigh,
     borderRadius: 12,
     alignItems: 'center',
   },
   modalBtnSecondaryText: {
-    color: '#fff',
+    color: Colors.text,
     fontFamily: 'Inter-SemiBold',
     fontSize: 15,
   },
   modalBtnPrimary: {
     flex: 1,
     padding: 14,
-    backgroundColor: '#eaff00',
+    backgroundColor: Colors.primary,
     borderRadius: 12,
     alignItems: 'center',
   },
   modalBtnPrimaryText: {
-    color: '#000',
+    color: Colors.background,
     fontFamily: 'Inter-Bold',
     fontSize: 15,
   },
   textInput: {
     width: '100%',
-    backgroundColor: '#1a1a1a',
-    color: '#fff',
+    backgroundColor: Colors.surface,
+    color: Colors.text,
     borderRadius: 12,
     padding: 16,
     fontSize: 16,
     fontFamily: 'Inter-Medium',
     marginBottom: 24,
     borderWidth: 1,
-    borderColor: '#333',
+    borderColor: Colors.surfaceContainerHighest,
   }
 });

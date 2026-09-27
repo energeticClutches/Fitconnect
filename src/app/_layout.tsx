@@ -1,9 +1,10 @@
 import React, { useEffect } from 'react';
+import { Colors, Motion } from '../constants/theme';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { useFonts, Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold } from '@expo-google-fonts/inter';
+import { useFonts, Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, Inter_900Black } from '@expo-google-fonts/inter';
 import * as SplashScreen from 'expo-splash-screen';
 
 SplashScreen.preventAutoHideAsync();
@@ -14,6 +15,9 @@ export default function RootLayout() {
     'Inter-Medium': Inter_500Medium,
     'Inter-SemiBold': Inter_600SemiBold,
     'Inter-Bold': Inter_700Bold,
+    // Referenced by the hero metrics (step count, session totals). Without it the
+    // heaviest numerals in the app silently fell back to the system face.
+    'Inter-Black': Inter_900Black,
   });
 
   useEffect(() => {
@@ -28,41 +32,52 @@ export default function RootLayout() {
 
   return (
     <SafeAreaProvider>
-      <View style={{ flex: 1, backgroundColor: '#000000' }}>
+      <View style={{ flex: 1, backgroundColor: Colors.background }}>
       <StatusBar style="light" />
       <Stack
         screenOptions={{
           headerShown: false,
-          contentStyle: { backgroundColor: '#000000' },
+          contentStyle: { backgroundColor: Colors.background },
+          // One transition for the whole app. Leaving this to the platform
+          // default meant pushes and modals each animated differently depending
+          // on OS version, which is the kind of inconsistency that reads as
+          // unfinished even when no single screen looks wrong.
+          animation: 'slide_from_right',
+          animationDuration: Motion.duration.base,
+          // Pure black on both sides of the transition: without this the
+          // navigator flashes its own light background between screens.
+          navigationBarColor: Colors.background,
         }}
       >
-        {/* Splash screen is index.tsx, shown first */}
-        <Stack.Screen name="index" />
+        {/* Splash screen is index.tsx, shown first. It hands off to the app
+            rather than being navigated to, so it fades instead of sliding. */}
+        <Stack.Screen name="index" options={{ animation: 'fade' }} />
         
         {/* Auth profile initialization screen */}
-        <Stack.Screen name="auth" options={{ gestureEnabled: false }} />
+        <Stack.Screen name="auth" options={{ gestureEnabled: false, animation: 'fade' }} />
         
         {/* Main Tab bar workspace */}
-        <Stack.Screen name="(tabs)" options={{ gestureEnabled: false }} />
+        <Stack.Screen name="(tabs)" options={{ gestureEnabled: false, animation: 'fade' }} />
         
         {/* Active workout logging screen */}
         <Stack.Screen name="active-session" options={{ gestureEnabled: false }} />
         
-        {/* Plate Calculator (standard bottom-sheet modal style) */}
-        <Stack.Screen 
-          name="plate-calculator" 
-          options={{ 
-            presentation: 'modal',
-            animation: 'slide_from_bottom'
-          }} 
+        {/* Completion celebration screen. Arrives from below like a reward
+            rather than sliding in like another page in a stack. */}
+        <Stack.Screen
+          name="completion"
+          options={{ gestureEnabled: false, animation: 'slide_from_bottom' }}
         />
-        
-        {/* Completion celebration screen */}
-        <Stack.Screen name="completion" options={{ gestureEnabled: false }} />
 
         {/* Smart Workout Builder screens */}
-        <Stack.Screen name="workout-builder" options={{ presentation: 'modal' }} />
-        <Stack.Screen name="generated-workout" options={{ presentation: 'modal' }} />
+        <Stack.Screen
+          name="workout-builder"
+          options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
+        />
+        <Stack.Screen
+          name="generated-workout"
+          options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
+        />
       </Stack>
       </View>
     </SafeAreaProvider>

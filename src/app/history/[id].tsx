@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import React, { useMemo } from 'react';
+import { Touchable } from '../../shared';
+import { View, Text, StyleSheet, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useStore } from '../../core/store';
-import { Colors, Spacing, Typography, Rounded } from '../../constants/theme';
+import { Colors, Spacing, Typography, Rounded, Overlay } from '../../constants/theme';
 import { GlassCard } from '../../shared/GlassCard';
 import { toDisplayWeight } from '../../utils/unitConversion';
 
@@ -14,22 +15,20 @@ export default function HistoryDetailScreen() {
   const getWorkoutDetails = useStore(state => state.getWorkoutDetails);
   const user = useStore(state => state.user);
   
-  const [details, setDetails] = useState<any>(null);
-
-  useEffect(() => {
-    if (id) {
-      const data = getWorkoutDetails(Number(id));
-      setDetails(data);
-    }
-  }, [id, getWorkoutDetails]);
+  // A completed workout is immutable, so this is a pure lookup keyed by id. Deriving
+  // it avoids mirroring the query result into state from an effect.
+  const details = useMemo(
+    () => (id ? getWorkoutDetails(Number(id)) : null),
+    [id, getWorkoutDetails]
+  );
 
   if (!details) {
     return (
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.topBar}>
-          <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
+          <Touchable style={styles.backBtn} onPress={() => router.back()}>
             <MaterialIcons name="arrow-back" size={24} color={Colors.primary} />
-          </TouchableOpacity>
+          </Touchable>
         </View>
         <View style={styles.emptyContainer}>
           <Text style={styles.emptyText}>Loading...</Text>
@@ -48,9 +47,9 @@ export default function HistoryDetailScreen() {
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.topBar}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
+        <Touchable style={styles.backBtn} onPress={() => router.back()}>
           <MaterialIcons name="arrow-back" size={24} color={Colors.primary} />
-        </TouchableOpacity>
+        </Touchable>
         <Text style={styles.title}>Workout Details</Text>
         <View style={{ width: 40 }} />
       </View>
@@ -140,7 +139,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    backgroundColor: Overlay.fill,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -185,7 +184,7 @@ const styles = StyleSheet.create({
   statBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    backgroundColor: Overlay.fill,
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.sm,
     borderRadius: Rounded.md,
@@ -215,9 +214,9 @@ const styles = StyleSheet.create({
   },
   exerciseHeader: {
     padding: Spacing.md,
-    backgroundColor: 'rgba(255, 255, 255, 0.02)',
+    backgroundColor: Overlay.fill,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.05)',
+    borderBottomColor: Overlay.fill,
   },
   exerciseName: {
     ...Typography.titleMd,
@@ -228,7 +227,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.sm,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.05)',
+    borderBottomColor: Overlay.fill,
   },
   setColHeader: {
     flex: 1,
@@ -258,7 +257,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   setRowCompleted: {
-    backgroundColor: 'rgba(202, 243, 0, 0.05)',
+    backgroundColor: Overlay.primaryFaint,
   },
   setColIndex: {
     flex: 1,

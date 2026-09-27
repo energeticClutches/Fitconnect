@@ -1,21 +1,13 @@
 import { NativeModule, requireNativeModule } from 'expo';
 
 declare class FitconnectStepTrackerModule extends NativeModule {
-  startTracking(): void;
+  /** True when ACTIVITY_RECOGNITION is granted (always true below Android 10). */
+  hasPermission(): boolean;
+  /** Prompts for ACTIVITY_RECOGNITION. Resolves to the resulting grant state. */
+  requestPermissionAsync(): Promise<boolean>;
+  /** Starts the background service. Returns false when the permission is missing. */
+  startTracking(): boolean;
   stopTracking(): void;
 }
 
-let module: FitconnectStepTrackerModule;
-try {
-  module = requireNativeModule<FitconnectStepTrackerModule>('FitconnectStepTracker');
-} catch (error) {
-  console.warn("FitconnectStepTracker native module not found. Background step tracking will not work in Expo Go. You must compile the app using 'npx expo run:android' to test this feature.");
-  
-  // Provide a mock implementation to prevent the app from crashing in Expo Go
-  module = {
-    startTracking: () => console.log('Mock: startTracking called'),
-    stopTracking: () => console.log('Mock: stopTracking called'),
-  } as unknown as FitconnectStepTrackerModule;
-}
-
-export default module;
+export default requireNativeModule<FitconnectStepTrackerModule>('FitconnectStepTracker');

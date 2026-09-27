@@ -1,20 +1,12 @@
-import React, { useEffect, useState } from 'react';
-import { 
-  StyleSheet, 
-  Text, 
-  View, 
-  ScrollView, 
-  Image, 
-  TouchableOpacity,
-  Platform,
-  Alert
-} from 'react-native';
+import React, { useCallback, useState } from 'react';
+import { AnimatedNumber, Reveal, Touchable, useActiveSessionGuard } from '../../shared';
+import { StyleSheet, Text, View, ScrollView, Image, Platform } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useStore } from '../../core/store';
-import { Colors, Rounded, Typography, Spacing } from '../../constants/theme';
+import { Colors, Rounded, Typography, Spacing, Overlay } from '../../constants/theme';
 import { GlassCard } from '../../shared/GlassCard';
 import { toDisplayWeight } from '../../utils/unitConversion';
 import { StatsCollectionModal } from '../../components/StatsCollectionModal';
@@ -59,8 +51,11 @@ export default function HomeDashboard() {
   const router = useRouter();
   const user = useStore(state => state.user);
   const activeSession = useStore(state => state.activeSession);
+  const { guard, sheet } = useActiveSessionGuard();
   const startWorkout = useStore(state => state.startWorkout);
   const needsStatsUpdate = useStore(state => state.needsStatsUpdate);
+  // Remounts the stats form when a newer reading arrives, so its initialisers re-run.
+  const latestStatsKey = useStore(state => state.latestStats?.loggedAt ?? 'new');
   const getHistory = useStore(state => state.getHistory);
   const getPersonalRecords = useStore(state => state.getPersonalRecords);
   const getDailyStepMetrics = useStore(state => state.getDailyStepMetrics);
@@ -72,14 +67,16 @@ export default function HomeDashboard() {
   const [topPr, setTopPr] = useState<{ exercise_name: string, weight: number } | null>(null);
   const [stepMetrics, setStepMetrics] = useState({ steps: 0, distance: 0, calories: 0, active_minutes: 0, daily_step_goal: 10000 });
 
-  useEffect(() => {
+  // Refresh on focus, not just when `user` changes: finishing a workout writes to
+  // SQLite from another screen, and with a [user] dependency these aggregates stayed
+  // frozen at their launch values until the app was restarted.
+  useFocusEffect(
+    useCallback(() => {
     if (!user) {
       router.replace('/auth');
       return;
     }
     // Load local SQLite aggregates
-
-    
     const history = getHistory();
     setHistoryCount(history.length);
     
@@ -114,7 +111,8 @@ export default function HomeDashboard() {
     // Load step metrics
     const metrics = getDailyStepMetrics();
     setStepMetrics(metrics);
-  }, [user]);
+    }, [user, router, getHistory, getPersonalRecords, getDailyStepMetrics])
+  );
 
   const handleStartWorkout = () => {
     if (activeSession) {
@@ -126,6 +124,9 @@ export default function HomeDashboard() {
   };
 
 
+
+  // Preset avatars are local identifiers ("preset:N"), not loadable image URIs.
+  const isPhotoAvatar = !!user?.avatarUri && !user.avatarUri.startsWith('preset:');
 
   const getGreeting = () => {
     const hour = new Date().getHours();
@@ -139,10 +140,16 @@ export default function HomeDashboard() {
       {/* Top App Bar */}
       <View style={styles.topAppBar}>
         <View style={styles.profileRow}>
-          <Image 
-            source={{ uri: user?.avatarUri || 'https://images.unsplash.com/photo-1534438327276-14e5300c3a48?auto=format&fit=crop&q=80&w=100' }} 
-            style={styles.avatar} 
-          />
+          {isPhotoAvatar ? (
+            <Image source={{ uri: user!.avatarUri! }} style={styles.avatar} />
+          ) : (
+            // No network fallback: render the user's initial locally.
+            <View style={[styles.avatar, styles.avatarFallback]}>
+              <Text style={styles.avatarInitial}>
+                {(user?.username || 'A').trim().charAt(0).toUpperCase()}
+              </Text>
+            </View>
+          )}
           <View>
             <Text style={styles.greeting}>{getGreeting()}</Text>
             <Text style={styles.username}>{user?.username || 'Alex'}</Text>
@@ -153,77 +160,73 @@ export default function HomeDashboard() {
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         
         {/* Daily Footsteps Widget */}
-        <TouchableOpacity 
+        <Reveal index={0}>
+        <Touchable 
           onPress={() => router.push('/footsteps')}
-          activeOpacity={0.9}
         >
-          <GlassCard style={{ flexDirection: 'row', alignItems: 'center', padding: Spacing.md, backgroundColor: '#1a1a1a', borderColor: '#222' }}>
-            <SmallProgressRing size={64} strokeWidth={6} progress={Math.min(100, (stepMetrics.steps / stepMetrics.daily_step_goal) * 100)} color="#eaff00" backgroundColor="#333">
-              <MaterialIcons name="directions-walk" size={20} color="#eaff00" />
+          <GlassCard style={{ flexDirection: 'row', alignItems: 'center', padding: Spacing.md, backgroundColor: Colors.surface, borderColor: Colors.surfaceContainer }}>
+            <SmallProgressRing size={64} strokeWidth={6} progress={Math.min(100, (stepMetrics.steps / stepMetrics.daily_step_goal) * 100)} color={Colors.primary} backgroundColor={Colors.surfaceContainerHighest}>
+              <MaterialIcons name="directions-walk" size={20} color={Colors.primary} />
             </SmallProgressRing>
             <View style={{ marginLeft: Spacing.md, flex: 1 }}>
-              <Text style={{ color: '#fff', fontSize: 20, fontFamily: 'Inter-Black' }}>{stepMetrics.steps.toLocaleString()} <Text style={{ fontSize: 12, color: '#888', fontFamily: 'Inter-Medium' }}>/ {stepMetrics.daily_step_goal.toLocaleString()}</Text></Text>
-              <Text style={{ color: '#a0a0a0', fontSize: 12, fontFamily: 'Inter-Bold', marginTop: 2, letterSpacing: 1 }}>STEPS TODAY</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
+                <AnimatedNumber
+                  value={stepMetrics.steps}
+                  style={{ color: Colors.text, fontSize: 20, fontFamily: 'Inter-Black' }}
+                />
+                <Text style={{ fontSize: 12, color: Colors.textTertiary, fontFamily: 'Inter-Medium' }}> / {stepMetrics.daily_step_goal.toLocaleString()}</Text>
+              </View>
+              <Text style={{ color: Colors.textSecondary, fontSize: 12, fontFamily: 'Inter-Bold', marginTop: 2, letterSpacing: 1 }}>STEPS TODAY</Text>
             </View>
             <View style={{ alignItems: 'flex-end' }}>
-              <View style={{ backgroundColor: 'rgba(234, 255, 0, 0.1)', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, borderWidth: 1, borderColor: 'rgba(234, 255, 0, 0.3)', marginBottom: 6 }}>
-                <Text style={{ color: '#eaff00', fontSize: 10, fontFamily: 'Inter-Bold', textAlign: 'center' }}>{Math.floor((stepMetrics.steps / stepMetrics.daily_step_goal) * 100)}%</Text>
+              <View style={{ backgroundColor: Overlay.primarySoft, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, borderWidth: 1, borderColor: Overlay.primaryBorder, marginBottom: 6 }}>
+                <Text style={{ color: Colors.primary, fontSize: 10, fontFamily: 'Inter-Bold', textAlign: 'center' }}>{Math.floor((stepMetrics.steps / stepMetrics.daily_step_goal) * 100)}%</Text>
               </View>
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <MaterialIcons name="local-fire-department" size={12} color="#ff6b00" />
-                <Text style={{ color: '#a0a0a0', fontSize: 11, fontFamily: 'Inter-SemiBold', marginLeft: 2 }}>
+                <MaterialIcons name="local-fire-department" size={12} color={Colors.streak} />
+                <Text style={{ color: Colors.textSecondary, fontSize: 11, fontFamily: 'Inter-SemiBold', marginLeft: 2 }}>
                   {Math.floor(stepMetrics.calories).toLocaleString()} kcal
                 </Text>
               </View>
             </View>
           </GlassCard>
-        </TouchableOpacity>
+        </Touchable>
+        </Reveal>
 
-        <WorkoutQualityDashboard />
+        <Reveal index={1}>
+          <WorkoutQualityDashboard />
+        </Reveal>
 
         {/* Smart Workout Builder Entry */}
-        <TouchableOpacity 
-          onPress={() => {
-            if (activeSession) {
-              Alert.alert(
-                "Workout in Progress",
-                "You already have a workout running. Please finish or cancel it before building a new one.",
-                [
-                  { text: "Cancel", style: "cancel" },
-                  { text: "Resume Workout", onPress: () => router.push('/active-session') }
-                ]
-              );
-            } else {
-              router.push('/workout-builder');
-            }
-          }} 
+        <Reveal index={2}>
+        <Touchable 
+          onPress={() => guard(() => router.push('/workout-builder'))} 
           style={styles.prClickWrapper}
-          activeOpacity={0.95}
         >
-          <GlassCard style={[styles.sectionCard, { backgroundColor: '#1a1a1a', borderColor: '#eaff00' }]}>
+          <GlassCard style={[styles.sectionCard, { backgroundColor: Colors.surface, borderColor: Colors.primary }]}>
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-              <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: '#eaff00', alignItems: 'center', justifyContent: 'center', marginRight: 16 }}>
-                <MaterialIcons name="auto-awesome" size={32} color="#000" />
+              <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: Colors.primary, alignItems: 'center', justifyContent: 'center', marginRight: 16 }}>
+                <MaterialIcons name="auto-awesome" size={32} color={Colors.background} />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={{ color: '#fff', fontSize: 18, fontFamily: 'Inter-Bold', marginBottom: 4 }}>Smart Workout Builder</Text>
-                <Text style={{ color: '#a0a0a0', fontSize: 14, fontFamily: 'Inter-Medium' }}>Create a workout in seconds</Text>
+                <Text style={{ color: Colors.text, fontSize: 18, fontFamily: 'Inter-Bold', marginBottom: 4 }}>Smart Workout Builder</Text>
+                <Text style={{ color: Colors.textSecondary, fontSize: 14, fontFamily: 'Inter-Medium' }}>Create a workout in seconds</Text>
               </View>
-              <MaterialIcons name="chevron-right" size={24} color="#eaff00" />
+              <MaterialIcons name="chevron-right" size={24} color={Colors.primary} />
             </View>
           </GlassCard>
-        </TouchableOpacity>
+        </Touchable>
+        </Reveal>
 
         {/* PR Widget */}
         {topPr && (
-          <TouchableOpacity 
+          <Touchable 
             onPress={() => router.push('/workouts')} 
             style={styles.prClickWrapper}
-            activeOpacity={0.95}
           >
             <GlassCard style={styles.prCard} glow>
               <View style={styles.trophyIconContainer}>
-                <MaterialIcons name="emoji-events" size={100} color="rgba(202, 243, 0, 0.08)" style={styles.trophyBg} />
+                <MaterialIcons name="emoji-events" size={100} color={Overlay.primaryFaint} style={styles.trophyBg} />
               </View>
               <View style={styles.prLabelRow}>
                 <MaterialIcons name="star" size={16} color={Colors.primary} />
@@ -232,7 +235,7 @@ export default function HomeDashboard() {
               <Text style={styles.prTitle}>{topPr.exercise_name}</Text>
               <Text style={styles.prWeight}>{topPr.weight} <Text style={styles.prUnit}>{user?.weightUnit || 'kgs'}</Text></Text>
             </GlassCard>
-          </TouchableOpacity>
+          </Touchable>
         )}
 
         {/* Bento stats grid */}
@@ -256,9 +259,8 @@ export default function HomeDashboard() {
           </GlassCard>
           
           {/* Bento Item 3 (Double width) */}
-          <TouchableOpacity 
-            style={[styles.bentoItem, styles.bentoDouble]} 
-            activeOpacity={0.8}
+          <Touchable 
+            style={[styles.bentoItem, styles.bentoDouble]}
             onPress={() => router.push('/history')}
           >
             <GlassCard style={{ flex: 1, padding: 0 }}>
@@ -272,28 +274,30 @@ export default function HomeDashboard() {
                 </View>
               </View>
             </GlassCard>
-          </TouchableOpacity>
+          </Touchable>
         </View>
 
       </ScrollView>
 
       {/* Monthly Stats Update Prompt */}
       <StatsCollectionModal 
+        key={latestStatsKey}
         visible={needsStatsUpdate && user !== null}
         onComplete={() => {}} // Store action handles state dismissal
       />
 
       {/* Floating Action Button (FAB) */}
       <View style={styles.fabContainer}>
-        <TouchableOpacity 
+        <Touchable 
           style={styles.fab} 
           onPress={handleStartWorkout}
-          activeOpacity={0.88}
         >
           <MaterialIcons name={activeSession ? "play-circle-filled" : "play-arrow"} size={24} color={Colors.textFixedDark} />
           <Text style={styles.fabText}>{activeSession ? "Resume Workout" : "Start Workout"}</Text>
-        </TouchableOpacity>
+        </Touchable>
       </View>
+
+      {sheet}
     </SafeAreaView>
   );
 }
@@ -301,7 +305,7 @@ export default function HomeDashboard() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#000000',
+    backgroundColor: Colors.background,
   },
   topAppBar: {
     height: 56,
@@ -309,9 +313,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: Spacing.marginMobile,
-    borderBottomColor: 'rgba(255, 255, 255, 0.08)',
+    borderBottomColor: Overlay.hairline,
     borderBottomWidth: 1,
-    backgroundColor: '#131313',
+    backgroundColor: Colors.surfaceDim,
   },
   profileRow: {
     flexDirection: 'row',
@@ -322,8 +326,18 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: Rounded.full,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
+    borderColor: Overlay.fillStrong,
     borderWidth: 1,
+  },
+  avatarFallback: {
+    backgroundColor: Colors.surfaceDim,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarInitial: {
+    color: Colors.primary,
+    fontSize: 14,
+    fontWeight: '700', fontFamily: 'Inter-Bold',
   },
   greeting: {
     ...Typography.labelSm,
@@ -359,7 +373,7 @@ const styles = StyleSheet.create({
   },
   cardTitle: {
     ...Typography.headlineMd,
-    color: '#ffffff',
+    color: Colors.text,
     fontWeight: '700',
   },
   cardSubtitle: {
@@ -371,7 +385,7 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   prCard: {
-    borderColor: 'rgba(202, 243, 0, 0.3)',
+    borderColor: Overlay.primaryBorder,
     position: 'relative',
     overflow: 'hidden',
   },
@@ -404,7 +418,7 @@ const styles = StyleSheet.create({
   },
   prTitle: {
     ...Typography.headlineLgMobile,
-    color: '#ffffff',
+    color: Colors.text,
     fontWeight: '700',
     letterSpacing: -0.5,
   },
@@ -452,7 +466,7 @@ const styles = StyleSheet.create({
     ...Typography.headlineMd,
     fontSize: 20,
     lineHeight: 24,
-    color: '#ffffff',
+    color: Colors.text,
     fontWeight: '700',
   },
   bentoLabel: {
@@ -470,13 +484,13 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: Rounded.full,
-    backgroundColor: '#353534',
+    backgroundColor: Colors.surfaceContainerHighest,
     alignItems: 'center',
     justifyContent: 'center',
   },
   bentoRowValue: {
     ...Typography.headlineMd,
-    color: '#ffffff',
+    color: Colors.text,
     fontWeight: '700',
   },
   bentoRowLabel: {

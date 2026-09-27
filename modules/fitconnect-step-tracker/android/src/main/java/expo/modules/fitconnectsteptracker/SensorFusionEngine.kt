@@ -13,26 +13,69 @@ class SensorFusionEngine(private val context: Context, private val dbHelper: SQL
     private val stepCounter = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
     private val accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
 
-    private var initialStepCount = -1f
+    // Step-delta arithmetic and cadence maths live in their own classes so they can be
+    // unit tested on the JVM; SensorEvent cannot be constructed in a test, so anything
+    // left inline in the callback below is unreachable by automated checks.
+    private val stepReader = StepCounterReader()
+    private val cadenceTracker = CadenceTracker()
+    private var lastStepEventAt: Long = 0
+
     private var lastAccelTime: Long = 0
-    private var isShaking = false
-    
-    // Cadence & Calculation
-    private var stepTimestamps = mutableListOf<Long>()
-    private val userHeightCm = 175.0 // Default, would be loaded from DB
-    private val userWeightKg = 75.0
+    private var shakingUntil: Long = 0
+
+    // Body metrics drive stride length and calorie burn. Read at start from the
+    // profile captured during onboarding; null until the user has filled it in.
+    private var userHeightCm: Double? = null
+    private var userWeightKg: Double? = null
+
+    private companion object {
+        /**
+         * Batch step deliveries for up to a minute. TYPE_STEP_COUNTER keeps counting
+         * in hardware while the CPU sleeps, so a report latency lets the sensor FIFO
+         * accumulate and wake the application processor once a minute instead of on
+         * every step. No steps are lost, because the counter is cumulative.
+         */
+        const val STEP_BATCH_LATENCY_US = 60_000_000
+
+        /**
+         * Deliberate shaking peaks far higher than running. A hard hand-shake exceeds
+         * 60 m/s^2, whereas a running foot-strike commonly reaches 30-50 m/s^2. The
+         * previous threshold of 25 sat BELOW normal running, so the anti-cheat
+         * rejected genuine running steps.
+         */
+        const val SHAKE_MAGNITUDE_THRESHOLD = 60.0
+
+        /** How long a detected shake keeps suppressing step credit. */
+        const val SHAKE_HOLD_MS = 1_000L
+    }
 
     fun start() {
+        refreshBodyMetrics()
+
         stepCounter?.let {
-            sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
+            sensorManager.registerListener(
+                this, it, SensorManager.SENSOR_DELAY_NORMAL, STEP_BATCH_LATENCY_US
+            )
         }
+        // The accelerometer exists solely for the anti-cheat heuristic, so it runs at
+        // the slowest practical rate and is batched too. It is the only continuously
+        // sampled sensor here and therefore the dominant battery cost of tracking.
         accelerometer?.let {
-            sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
+            sensorManager.registerListener(
+                this, it, SensorManager.SENSOR_DELAY_UI, STEP_BATCH_LATENCY_US
+            )
         }
     }
 
     fun stop() {
         sensorManager.unregisterListener(this)
+    }
+
+    /** Re-reads body metrics, e.g. after the user updates their profile. */
+    fun refreshBodyMetrics() {
+        val metrics = dbHelper.getUserBodyMetrics()
+        userHeightCm = metrics?.first
+        userWeightKg = metrics?.second
     }
 
     override fun onSensorChanged(event: SensorEvent?) {
@@ -52,61 +95,52 @@ class SensorFusionEngine(private val context: Context, private val dbHelper: SQL
         val z = event.values[2]
 
         val magnitude = Math.sqrt((x * x + y * y + z * z).toDouble())
-        
-        // Basic anti-cheat: if magnitude is wildly oscillating > 25 m/s^2 without walking rhythm, flag as shake
-        if (magnitude > 25.0) {
-            val now = SystemClock.elapsedRealtime()
-            if (now - lastAccelTime < 200) {
-                isShaking = true
-            }
-            lastAccelTime = now
-        } else {
-            isShaking = false
+        if (magnitude <= SHAKE_MAGNITUDE_THRESHOLD) return
+
+        val now = SystemClock.elapsedRealtime()
+        // Two violent samples in quick succession indicate sustained oscillation,
+        // rather than a single jolt from setting the phone down.
+        if (now - lastAccelTime < 200) {
+            shakingUntil = now + SHAKE_HOLD_MS
         }
+        lastAccelTime = now
     }
+
+    private fun isShaking(): Boolean = SystemClock.elapsedRealtime() < shakingUntil
 
     private fun processStepCounter(event: SensorEvent) {
         val totalSteps = event.values[0]
-        
-        if (initialStepCount < 0) {
-            initialStepCount = totalSteps
-            return
-        }
-
-        // Tier 2: Validation
-        if (isShaking) {
-            // Anti-cheat triggered: phone is being violently shaken, ignore step counter increment
-            dbHelper.logStepEvent(20, "TYPE_STEP_COUNTER", "SHAKING")
-            return
-        }
-
-        // Validated Step
         val now = System.currentTimeMillis()
-        stepTimestamps.add(now)
-        
-        // Keep last 10 steps to calculate cadence
-        if (stepTimestamps.size > 10) {
-            stepTimestamps.removeAt(0)
+        val rejected = isShaking()
+
+        val newSteps = stepReader.consume(totalSteps, rejected)
+
+        if (newSteps <= 0) {
+            // Either a baseline/reset/idle reading, or the anti-cheat rejected it. A
+            // rejected sample is recorded for auditing but credits nothing, and the
+            // reader deliberately keeps its baseline so the steps can be re-evaluated.
+            if (rejected) {
+                dbHelper.logRejectedSample(20, "TYPE_STEP_COUNTER", "SHAKING")
+            }
+            if (lastStepEventAt == 0L) lastStepEventAt = now
+            return
         }
 
-        val cadence = calculateCadence()
+        val intervalMs = now - lastStepEventAt
+        lastStepEventAt = now
+
+        cadenceTracker.record(now, newSteps, intervalMs)
+
+        val cadence = cadenceTracker.cadence()
         val activityType = classifyActivity(cadence)
         val confidence = if (activityType == "STATIONARY") 50 else 98
 
-        dbHelper.logStepEvent(confidence, "TYPE_STEP_COUNTER", activityType)
+        dbHelper.recordSteps(newSteps, confidence, "TYPE_STEP_COUNTER", activityType)
 
-        // Dynamic Stride & Calorie Calculation
         val strideMeters = calculateDynamicStride(cadence)
-        val calories = calculateCalorieBurn(cadence, strideMeters)
+        val caloriesPerStep = calculateCalorieBurn(cadence, strideMeters)
 
-        dbHelper.updateSessionDistanceAndCalories(strideMeters, calories)
-    }
-
-    private fun calculateCadence(): Int {
-        if (stepTimestamps.size < 2) return 0
-        val durationSecs = (stepTimestamps.last() - stepTimestamps.first()) / 1000.0
-        if (durationSecs == 0.0) return 0
-        return ((stepTimestamps.size / durationSecs) * 60).toInt()
+        dbHelper.updateSessionDistanceAndCalories(strideMeters * newSteps, caloriesPerStep * newSteps)
     }
 
     private fun classifyActivity(cadence: Int): String {
@@ -118,21 +152,21 @@ class SensorFusionEngine(private val context: Context, private val dbHelper: SQL
     }
 
     private fun calculateDynamicStride(cadence: Int): Double {
-        val baseStride = (userHeightCm * 0.413) / 100.0 // Default walking stride in meters
-        return if (cadence > 130) {
-            baseStride * 1.5 // Running stride multiplier
-        } else {
-            baseStride
-        }
+        // Population-average fallback only while the profile is empty.
+        val heightCm = userHeightCm ?: 170.0
+        val baseStride = (heightCm * 0.413) / 100.0 // Walking stride in meters
+        return if (cadence > 130) baseStride * 1.5 else baseStride
     }
 
     private fun calculateCalorieBurn(cadence: Int, strideMeters: Double): Double {
-        // Very simplified Metabolic Equivalent of Task (MET) formula
+        if (cadence <= 0) return 0.0
+        val weightKg = userWeightKg ?: 70.0
+
+        // Simplified Metabolic Equivalent of Task (MET) model.
         val speedMps = (cadence / 60.0) * strideMeters
-        val met = if (speedMps > 2.5) 8.0 else 3.5 
-        
-        // Calories per step = (MET * Weight in kg * 3.5 / 200) / steps per minute
-        val caloriesPerMin = (met * userWeightKg * 3.5) / 200.0
-        return if (cadence > 0) caloriesPerMin / cadence else 0.0
+        val met = if (speedMps > 2.5) 8.0 else 3.5
+
+        val caloriesPerMin = (met * weightKg * 3.5) / 200.0
+        return caloriesPerMin / cadence
     }
 }

@@ -10,7 +10,13 @@ const withStepTrackerPermissions = (config) => {
       'android.permission.FOREGROUND_SERVICE',
       'android.permission.FOREGROUND_SERVICE_HEALTH',
       'android.permission.RECEIVE_BOOT_COMPLETED',
-      'android.permission.WAKE_LOCK'
+      // Required from Android 13 (API 33) for the foreground service's ongoing
+      // notification to be shown at all. Without it the service still runs, but the
+      // user gets no visible indication that tracking is active.
+      'android.permission.POST_NOTIFICATIONS'
+      // WAKE_LOCK is deliberately NOT requested: StepTrackingService no longer holds
+      // a PARTIAL_WAKE_LOCK, because TYPE_STEP_COUNTER counts in hardware while the
+      // CPU sleeps and the lock only drained the battery.
     ];
 
     if (!androidManifest.manifest['uses-permission']) {

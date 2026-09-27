@@ -1,27 +1,21 @@
-import React, { useEffect, useState } from 'react';
-import { 
-  StyleSheet, 
-  Text, 
-  View, 
-  ScrollView, 
-  TouchableOpacity, 
-  TextInput,
-  Modal,
-  FlatList,
-  KeyboardAvoidingView,
-  Platform
-} from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as Haptics from 'expo-haptics';
+import { ConfirmSheet, EmptyState, RestProgressBar, Touchable } from '../shared';
+import { StyleSheet, Text, View, ScrollView, TextInput, Modal, FlatList, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useStore } from '../core/store';
-import { Colors, Rounded, Typography, Spacing } from '../constants/theme';
+import { toDisplayWeight } from '../utils/unitConversion';
+import { Colors, Rounded, Typography, Spacing, Overlay } from '../constants/theme';
 import { GlassCard } from '../shared/GlassCard';
 import { Button } from '../shared/Button';
 import { Input } from '../shared/Input';
 
 export default function ActiveSession() {
   const router = useRouter();
+  // Which exercise the user has asked to remove, pending confirmation.
+  const [pendingRemoval, setPendingRemoval] = useState<{ exIdx: number; name: string } | null>(null);
   const activeSession = useStore(state => state.activeSession);
   const user = useStore(state => state.user);
   const weightUnit = user?.weightUnit || 'kgs';
@@ -34,6 +28,8 @@ export default function ActiveSession() {
   const cancelWorkout = useStore(state => state.cancelWorkout);
   const finishWorkout = useStore(state => state.finishWorkout);
   const getExercises = useStore(state => state.getExercises);
+  const getLastPerformance = useStore(state => state.getLastPerformance);
+  const restDuration = useStore(state => state.restTimerSeconds);
 
   // Selector Modal state
   const [exerciseSelectorVisible, setExerciseSelectorVisible] = useState(false);
@@ -45,39 +41,80 @@ export default function ActiveSession() {
   const [intensity, setIntensity] = useState(5); // 1-10 scale
   const [notes, setNotes] = useState('');
 
-  // Rest Timer state
+  // Rest Timer state.
+  // Driven by an absolute deadline (Date.now() + duration) rather than a per-tick
+  // decrement: setInterval is throttled while the app is backgrounded, so a
+  // counting-down timer silently overran its rest period. `restTotal` is captured
+  // per rest so the progress bar stays correct after "+ 30s".
+  const [restDeadline, setRestDeadline] = useState<number | null>(null);
+  const [restTotal, setRestTotal] = useState(restDuration);
   const [restTimeLeft, setRestTimeLeft] = useState(0);
-  const [isResting, setIsResting] = useState(false);
   const [activeRestSet, setActiveRestSet] = useState<{exIdx: number, setIdx: number} | null>(null);
-  const REST_DURATION = 60;
+  const isResting = restDeadline !== null;
+
+  const stopResting = useCallback(() => {
+    setRestDeadline(null);
+    setRestTimeLeft(0);
+    setActiveRestSet(null);
+  }, []);
+
+  // useCallback keeps the Date.now() read out of the render path.
+  const startResting = useCallback((exIdx: number, setIdx: number) => {
+    setRestTotal(restDuration);
+    setRestDeadline(Date.now() + restDuration * 1000);
+    setRestTimeLeft(restDuration);
+    setActiveRestSet({ exIdx, setIdx });
+  }, [restDuration]);
 
   useEffect(() => {
-    let interval: any;
-    if (isResting && restTimeLeft > 0) {
-      interval = setInterval(() => {
-        setRestTimeLeft(prev => {
-          if (prev <= 1) {
-            setIsResting(false);
-            return 0;
-          }
-          return prev - 1;
-        });
-      }, 1000);
-    } else if (restTimeLeft <= 0) {
-      setIsResting(false);
-    }
+    if (restDeadline === null) return;
+
+    const tick = () => {
+      const remaining = Math.max(0, Math.ceil((restDeadline - Date.now()) / 1000));
+      setRestTimeLeft(remaining);
+      if (remaining === 0) {
+        setRestDeadline(null);
+        setActiveRestSet(null);
+        try {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        } catch {
+          // A device without a haptic motor still ends the rest period.
+        }
+      }
+    };
+
+    tick();
+    const interval = setInterval(tick, 500);
     return () => clearInterval(interval);
-  }, [isResting, restTimeLeft]);
+  }, [restDeadline]);
+
+  // Set when the user finishes/cancels deliberately, so the guard below does not
+  // race the navigation to /completion. Without it, clearing activeSession in
+  // finishWorkout() re-ran this effect and bounced the user to Home instead.
+  const isLeavingIntentionally = useRef(false);
 
   useEffect(() => {
-    if (!activeSession) {
+    if (!activeSession && !isLeavingIntentionally.current) {
       router.replace('/(tabs)/home');
-      return;
     }
-    // Fetch exercise list for selection
-    const list = getExercises();
-    setExercisesList(list);
-  }, [activeSession]);
+  }, [activeSession, router]);
+
+  const openExerciseSelector = useCallback(() => {
+    setExercisesList(getExercises());
+    setExerciseSelectorVisible(true);
+  }, [getExercises]);
+
+  // Real "last time you did this" summaries, keyed by exercise id.
+  const lastPerformances = useMemo(() => {
+    const map: Record<number, string> = {};
+    activeSession?.exercises.forEach(ex => {
+      const last = getLastPerformance(ex.exerciseId);
+      if (!last) return;
+      const displayWeight = toDisplayWeight(last.weight, weightUnit);
+      map[ex.exerciseId] = `Last: ${displayWeight} ${weightUnit} x ${last.reps.join(', ')}`;
+    });
+    return map;
+  }, [activeSession?.exercises, weightUnit, getLastPerformance]);
 
   const formatTimer = (totalSecs: number) => {
     const hrs = Math.floor(totalSecs / 3600);
@@ -101,8 +138,8 @@ export default function ActiveSession() {
   };
 
   const handleFinish = () => {
-    setIsResting(false);
-    setActiveRestSet(null);
+    isLeavingIntentionally.current = true;
+    stopResting();
     finishWorkout(intensity, notes);
     setFinishModalVisible(false);
     router.replace('/completion');
@@ -113,8 +150,8 @@ export default function ActiveSession() {
   };
 
   const handleCancelWorkout = () => {
-    setIsResting(false);
-    setActiveRestSet(null);
+    isLeavingIntentionally.current = true;
+    stopResting();
     cancelWorkout();
     setFinishModalVisible(false);
     router.replace('/(tabs)/home');
@@ -134,54 +171,71 @@ export default function ActiveSession() {
       >
         {/* Header Bar */}
         <View style={styles.header}>
-          <TouchableOpacity onPress={handleMinimize} style={styles.backArrowBtn}>
-            <MaterialIcons name="arrow-back" size={24} color="#ffffff" />
-          </TouchableOpacity>
+          <Touchable onPress={handleMinimize} style={styles.backArrowBtn}>
+            <MaterialIcons name="arrow-back" size={24} color={Colors.text} />
+          </Touchable>
           <View style={styles.timerContainer}>
             <Text style={styles.sessionName}>{activeSession?.name || 'Workout'}</Text>
             <Text style={styles.timer}>{formatTimer(elapsedSeconds)}</Text>
           </View>
-          <TouchableOpacity 
+          <Touchable 
             onPress={() => setFinishModalVisible(true)} 
             style={styles.finishPillBtn}
           >
             <Text style={styles.finishPillText}>Finish</Text>
-          </TouchableOpacity>
+          </Touchable>
         </View>
 
         {/* Exercises Scroll area */}
         <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
-          
+
+          {/* A session with nothing in it rendered as a black void with a
+              floating button, which gives a first-time user no idea what the
+              screen is for. */}
+          {activeSession && activeSession.exercises.length === 0 ? (
+            <EmptyState
+              icon="add-circle-outline"
+              title="Nothing logged yet"
+              body="Tap Add Exercise below and your sets, reps and weight will be tracked from here."
+            />
+          ) : null}
+
           {activeSession?.exercises.map((ex, exIdx) => (
             <GlassCard key={exIdx} style={styles.exerciseCard}>
               {/* Exercise Card Title Header */}
               <View style={styles.exerciseHeader}>
                 <View style={styles.exerciseTitleCol}>
                   <Text style={styles.exerciseName}>{ex.name}</Text>
-                  <View style={styles.historyRow}>
-                    <MaterialIcons name="history" size={12} color="#888" />
-                    <Text style={styles.historyText}>Last: 140 lbs x 10, 10, 8</Text>
-                  </View>
+                  {lastPerformances[ex.exerciseId] && (
+                    <View style={styles.historyRow}>
+                      <MaterialIcons name="history" size={12} color={Colors.textTertiary} />
+                      <Text style={styles.historyText}>{lastPerformances[ex.exerciseId]}</Text>
+                    </View>
+                  )}
                 </View>
                 
                 {/* Exercise Actions */}
                 <View style={styles.exerciseActions}>
-                  <TouchableOpacity 
-                    onPress={() => removeExerciseFromSession(exIdx)}
+                  <Touchable
+                    haptic="heavy"
+                    // Removing an exercise discards every set logged against it, so
+                    // it confirms rather than firing on a single tap of a "..." icon.
+                    onPress={() => setPendingRemoval({ exIdx, name: ex.name })}
                     style={styles.moreBtn}
+                    accessibilityLabel={`Remove ${ex.name}`}
                   >
-                    <MaterialIcons name="more-horiz" size={24} color="#888" />
-                  </TouchableOpacity>
+                    <MaterialIcons name="delete-outline" size={22} color={Colors.textTertiary} />
+                  </Touchable>
                 </View>
               </View>
 
               {/* Set Headers */}
               <View style={styles.setRowHeader}>
                 <Text style={[styles.setHeaderText, { width: 40 }]}>Set</Text>
-                <Text style={[styles.setHeaderText, { flex: 1, textAlign: 'center' }]}>LBS</Text>
+                <Text style={[styles.setHeaderText, { flex: 1, textAlign: 'center' }]}>{weightUnit.toUpperCase()}</Text>
                 <Text style={[styles.setHeaderText, { flex: 1, textAlign: 'center' }]}>Reps</Text>
                 <Text style={[styles.setHeaderText, { width: 50, textAlign: 'center' }]}>
-                  <MaterialIcons name="check" size={14} color="#888" />
+                  <MaterialIcons name="check" size={14} color={Colors.textTertiary} />
                 </Text>
               </View>
 
@@ -193,7 +247,8 @@ export default function ActiveSession() {
                     set.isCompleted && styles.setRowCompleted
                   ]}>
                     {/* Index/Label */}
-                    <TouchableOpacity 
+                    <Touchable 
+                      haptic="selection"
                       onPress={() => updateSet(exIdx, setIdx, { isWarmup: !set.isWarmup })}
                       style={[styles.setIndexBtn, set.isWarmup && styles.setWarmupBadge]}
                     >
@@ -203,7 +258,7 @@ export default function ActiveSession() {
                       ]}>
                         {set.isWarmup ? 'W' : setIdx + 1}
                       </Text>
-                    </TouchableOpacity>
+                    </Touchable>
 
                     {/* Weight Input */}
                     <View style={styles.inputWrapper}>
@@ -237,31 +292,25 @@ export default function ActiveSession() {
 
                     {/* Check / Delete Controls */}
                     <View style={styles.setActionRow}>
-                      <TouchableOpacity 
+                      <Touchable 
+                        haptic="success"
                         onLongPress={() => removeSetFromExercise(exIdx, setIdx)}
                         onPress={() => {
                           const newCompletedStatus = !set.isCompleted;
                           updateSet(exIdx, setIdx, { isCompleted: newCompletedStatus });
                           if (newCompletedStatus) {
-                            setRestTimeLeft(REST_DURATION);
-                            setIsResting(true);
-                            setActiveRestSet({ exIdx, setIdx });
-                          } else {
-                            if (activeRestSet?.exIdx === exIdx && activeRestSet?.setIdx === setIdx) {
-                              setIsResting(false);
-                              setRestTimeLeft(0);
-                              setActiveRestSet(null);
-                            }
+                            startResting(exIdx, setIdx);
+                          } else if (activeRestSet?.exIdx === exIdx && activeRestSet?.setIdx === setIdx) {
+                            stopResting();
                           }
                         }}
                         style={[
                           styles.checkSquare,
                           set.isCompleted && styles.checkSquareChecked
                         ]}
-                        activeOpacity={0.7}
                       >
-                        {set.isCompleted && <MaterialIcons name="done" size={16} color="#ffffff" />}
-                      </TouchableOpacity>
+                        {set.isCompleted && <MaterialIcons name="done" size={16} color={Colors.textFixedDark} />}
+                      </Touchable>
                     </View>
                   </View>
 
@@ -274,48 +323,37 @@ export default function ActiveSession() {
                           <Text style={styles.restTimerTime}>{formatTimer(restTimeLeft)}</Text>
                         </View>
                         <View style={styles.restTimerRight}>
-                          <TouchableOpacity 
+                          <Touchable 
                             style={styles.restAddBtn}
-                            onPress={() => setRestTimeLeft(prev => prev + 30)}
-                            activeOpacity={0.7}
+                            onPress={() => {
+                              setRestDeadline((prev: number | null) => (prev === null ? null : prev + 30000));
+                              setRestTotal(prev => prev + 30);
+                            }}
                           >
                             <Text style={styles.restAddBtnText}>+ 30s</Text>
-                          </TouchableOpacity>
-                          <TouchableOpacity 
+                          </Touchable>
+                          <Touchable 
                             style={styles.restSkipBtn}
-                            onPress={() => {
-                              setIsResting(false);
-                              setRestTimeLeft(0);
-                              setActiveRestSet(null);
-                            }}
-                            activeOpacity={0.7}
+                            onPress={stopResting}
                           >
                             <Text style={styles.restSkipBtnText}>Skip</Text>
-                          </TouchableOpacity>
+                          </Touchable>
                         </View>
                       </View>
-                      <View style={styles.restProgressTrack}>
-                        <View 
-                          style={[
-                            styles.restBarProgress, 
-                            { width: `${(restTimeLeft / REST_DURATION) * 100}%` }
-                          ]} 
-                        />
-                      </View>
+                      <RestProgressBar deadline={restDeadline} totalSeconds={restTotal} />
                     </View>
                   )}
                 </View>
               ))}
 
               {/* Add Set button */}
-              <TouchableOpacity 
+              <Touchable 
                 style={styles.addSetBtn}
                 onPress={() => addSetToExercise(exIdx)}
-                activeOpacity={0.7}
               >
-                <MaterialIcons name="add" size={16} color="#888" />
+                <MaterialIcons name="add" size={16} color={Colors.textTertiary} />
                 <Text style={styles.addSetText}>Add Set</Text>
-              </TouchableOpacity>
+              </Touchable>
 
             </GlassCard>
           ))}
@@ -323,14 +361,13 @@ export default function ActiveSession() {
         </ScrollView>
 
         {/* Floating Add Exercise Button */}
-        <TouchableOpacity 
+        <Touchable 
           style={styles.fabBtn} 
-          onPress={() => setExerciseSelectorVisible(true)}
-          activeOpacity={0.8}
+          onPress={openExerciseSelector}
         >
-          <MaterialIcons name="add" size={20} color="#000000" />
+          <MaterialIcons name="add" size={20} color={Colors.background} />
           <Text style={styles.fabText}>Add Exercise</Text>
-        </TouchableOpacity>
+        </Touchable>
 
 
 
@@ -344,9 +381,9 @@ export default function ActiveSession() {
           <SafeAreaView style={styles.modalSafeArea}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Add Exercise</Text>
-              <TouchableOpacity onPress={() => setExerciseSelectorVisible(false)} style={styles.closeBtn}>
-                <MaterialIcons name="close" size={24} color="#ffffff" />
-              </TouchableOpacity>
+              <Touchable onPress={() => setExerciseSelectorVisible(false)} style={styles.closeBtn}>
+                <MaterialIcons name="close" size={24} color={Colors.text} />
+              </Touchable>
             </View>
 
             <View style={styles.modalSearchContainer}>
@@ -363,10 +400,9 @@ export default function ActiveSession() {
               keyExtractor={item => item.id.toString()}
               contentContainerStyle={styles.modalList}
               renderItem={({ item }) => (
-                <TouchableOpacity 
+                <Touchable 
                   style={styles.exerciseSelectItem} 
                   onPress={() => handleAddExercise(item.id)}
-                  activeOpacity={0.7}
                 >
                   <View style={styles.iconBg}>
                     <MaterialIcons name={item.icon_name} size={20} color={Colors.primary} />
@@ -389,7 +425,7 @@ export default function ActiveSession() {
                       </View>
                     )}
                   </View>
-                </TouchableOpacity>
+                </Touchable>
               )}
             />
           </SafeAreaView>
@@ -411,14 +447,14 @@ export default function ActiveSession() {
                 {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((lvl) => {
                   const isSelected = intensity >= lvl;
                   return (
-                    <TouchableOpacity
+                    <Touchable
                       key={lvl}
+                      haptic="selection"
                       onPress={() => setIntensity(lvl)}
                       style={[
                         styles.ratingBar,
                         isSelected && styles.ratingBarSelected
                       ]}
-                      activeOpacity={0.7}
                     />
                   );
                 })}
@@ -454,27 +490,47 @@ export default function ActiveSession() {
                     style={{ flex: 1 }}
                   />
                 </View>
-                <TouchableOpacity 
+                <Touchable 
+                  haptic="heavy"
                   onPress={handleCancelWorkout}
                   style={{
                     marginTop: Spacing.sm,
                     paddingVertical: Spacing.sm,
                     alignItems: 'center',
                     borderWidth: 1,
-                    borderColor: 'rgba(255, 60, 60, 0.3)',
-                    backgroundColor: 'rgba(255, 60, 60, 0.1)',
+                    borderColor: Overlay.errorBorder,
+                    backgroundColor: Overlay.errorSoft,
                     borderRadius: Rounded.sm,
                   }}
                 >
-                  <Text style={{ color: '#ff3c3c', fontFamily: 'Inter-Medium', fontSize: 14 }}>
+                  <Text style={{ color: Colors.error, fontFamily: 'Inter-Medium', fontSize: 14 }}>
                     Cancel Workout
                   </Text>
-                </TouchableOpacity>
+                </Touchable>
               </View>
             </GlassCard>
           </View>
         </Modal>
       </KeyboardAvoidingView>
+
+      <ConfirmSheet
+        visible={pendingRemoval !== null}
+        onDismiss={() => setPendingRemoval(null)}
+        icon="delete-outline"
+        title={`Remove ${pendingRemoval?.name ?? 'exercise'}?`}
+        message="Every set logged against this exercise in this session will be discarded."
+        actions={[
+          {
+            label: 'Remove',
+            variant: 'danger',
+            onPress: () => {
+              if (pendingRemoval) removeExerciseFromSession(pendingRemoval.exIdx);
+              setPendingRemoval(null);
+            },
+          },
+          { label: 'Keep it', variant: 'secondary', onPress: () => setPendingRemoval(null) },
+        ]}
+      />
     </SafeAreaView>
   );
 }
@@ -482,7 +538,7 @@ export default function ActiveSession() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#000000',
+    backgroundColor: Colors.background,
   },
   header: {
     height: 60,
@@ -490,7 +546,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: Spacing.marginMobile,
-    backgroundColor: '#000000',
+    backgroundColor: Colors.background,
   },
   backArrowBtn: {
     width: 40,
@@ -502,7 +558,7 @@ const styles = StyleSheet.create({
   },
   sessionName: {
     ...Typography.headlineSm,
-    color: '#ffffff',
+    color: Colors.text,
     fontWeight: '800',
   },
   timer: {
@@ -520,8 +576,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   finishPillText: {
-    color: '#000000',
-    fontWeight: '700',
+    color: Colors.background,
+    fontWeight: '700', fontFamily: 'Inter-Bold',
     fontSize: 14,
   },
   scrollContent: {
@@ -532,8 +588,8 @@ const styles = StyleSheet.create({
   },
   exerciseCard: {
     padding: Spacing.md,
-    backgroundColor: '#1C1C1E',
-    borderColor: '#2C2C2E',
+    backgroundColor: Colors.surfaceContainerLow,
+    borderColor: Overlay.hairline,
     borderWidth: 1,
     borderRadius: 16,
   },
@@ -549,8 +605,8 @@ const styles = StyleSheet.create({
   },
   exerciseName: {
     fontSize: 22,
-    color: '#ffffff',
-    fontWeight: '800',
+    color: Colors.text,
+    fontWeight: '800', fontFamily: 'Inter-Black',
   },
   historyRow: {
     flexDirection: 'row',
@@ -558,9 +614,9 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   historyText: {
-    color: '#888',
+    color: Colors.textTertiary,
     fontSize: 12,
-    fontWeight: '500',
+    fontWeight: '500', fontFamily: 'Inter-Medium',
   },
   exerciseActions: {
     flexDirection: 'row',
@@ -576,9 +632,9 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.xs,
   },
   setHeaderText: {
-    color: '#888',
+    color: Colors.textTertiary,
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '600', fontFamily: 'Inter-SemiBold',
   },
   setRow: {
     flexDirection: 'row',
@@ -601,10 +657,10 @@ const styles = StyleSheet.create({
   setIndexText: {
     fontSize: 16,
     color: Colors.primary,
-    fontWeight: '800',
+    fontWeight: '800', fontFamily: 'Inter-Black',
   },
   setIndexInactive: {
-    color: '#555555',
+    color: Colors.outline,
   },
   setWarmupText: {
     color: Colors.primary,
@@ -614,13 +670,13 @@ const styles = StyleSheet.create({
     height: 40,
   },
   setInput: {
-    backgroundColor: '#121212',
+    backgroundColor: Colors.surfaceDim,
     borderRadius: 6,
     flex: 1,
-    color: '#ffffff',
+    color: Colors.text,
     textAlign: 'center',
     fontSize: 18,
-    fontWeight: '700',
+    fontWeight: '700', fontFamily: 'Inter-Bold',
   },
   setActionRow: {
     width: 50,
@@ -632,18 +688,18 @@ const styles = StyleSheet.create({
     height: 24,
     borderRadius: 4,
     borderWidth: 1.5,
-    borderColor: '#555555',
+    borderColor: Colors.outline,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#121212',
+    backgroundColor: Colors.surfaceDim,
   },
   checkSquareChecked: {
-    backgroundColor: '#3a82f6',
-    borderColor: '#3a82f6',
+    backgroundColor: Colors.primary,
+    borderColor: Colors.primary,
   },
   restTimerWrapper: {
     marginVertical: Spacing.sm,
-    backgroundColor: '#121212',
+    backgroundColor: Colors.surfaceDim,
     borderRadius: 12,
     borderWidth: 1.5,
     borderColor: Colors.primary,
@@ -667,13 +723,13 @@ const styles = StyleSheet.create({
   restTimerLabel: {
     color: Colors.primary,
     fontSize: 10,
-    fontWeight: '800',
+    fontWeight: '800', fontFamily: 'Inter-Black',
     letterSpacing: 1,
   },
   restTimerTime: {
     color: Colors.primary,
     fontSize: 32,
-    fontWeight: '900',
+    fontWeight: '900', fontFamily: 'Inter-Black',
     marginTop: -4,
   },
   restTimerRight: {
@@ -682,15 +738,15 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
   },
   restAddBtn: {
-    backgroundColor: '#2A2A2A',
+    backgroundColor: Colors.surfaceContainerHigh,
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: Rounded.full,
   },
   restAddBtnText: {
-    color: '#ffffff',
+    color: Colors.text,
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: '600', fontFamily: 'Inter-SemiBold',
   },
   restSkipBtn: {
     backgroundColor: Colors.primary,
@@ -699,18 +755,9 @@ const styles = StyleSheet.create({
     borderRadius: Rounded.full,
   },
   restSkipBtnText: {
-    color: '#000000',
+    color: Colors.background,
     fontSize: 14,
-    fontWeight: '700',
-  },
-  restProgressTrack: {
-    height: 4,
-    backgroundColor: '#2A2A2A',
-    width: '100%',
-  },
-  restBarProgress: {
-    height: '100%',
-    backgroundColor: Colors.primary,
+    fontWeight: '700', fontFamily: 'Inter-Bold',
   },
   addSetBtn: {
     flexDirection: 'row',
@@ -718,7 +765,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     height: 44,
     borderWidth: 1.5,
-    borderColor: '#333333',
+    borderColor: Colors.surfaceContainerHighest,
     borderStyle: 'dashed',
     borderRadius: 8,
     marginTop: Spacing.md,
@@ -726,8 +773,8 @@ const styles = StyleSheet.create({
   },
   addSetText: {
     fontSize: 14,
-    color: '#888888',
-    fontWeight: '600',
+    color: Colors.textTertiary,
+    fontWeight: '600', fontFamily: 'Inter-SemiBold',
   },
   fabBtn: {
     position: 'absolute',
@@ -747,13 +794,13 @@ const styles = StyleSheet.create({
     elevation: 8,
   },
   fabText: {
-    color: '#000000',
+    color: Colors.background,
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '700', fontFamily: 'Inter-Bold',
   },
   modalSafeArea: {
     flex: 1,
-    backgroundColor: '#000000',
+    backgroundColor: Colors.background,
   },
   modalHeader: {
     height: 56,
@@ -761,12 +808,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: Spacing.marginMobile,
-    borderBottomColor: 'rgba(255,255,255,0.1)',
+    borderBottomColor: Overlay.fillStrong,
     borderBottomWidth: 1,
   },
   modalTitle: {
     ...Typography.headlineMd,
-    color: '#ffffff',
+    color: Colors.text,
     fontWeight: '700',
   },
   closeBtn: {
@@ -785,12 +832,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.sm,
     paddingVertical: Spacing.sm,
-    borderBottomColor: 'rgba(255,255,255,0.05)',
+    borderBottomColor: Overlay.fill,
     borderBottomWidth: 1,
   },
   modalExName: {
     ...Typography.labelMd,
-    color: '#ffffff',
+    color: Colors.text,
     fontWeight: '600',
   },
   modalExCat: {
@@ -804,7 +851,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surfaceDim,
     alignItems: 'center',
     justifyContent: 'center',
-    borderColor: 'rgba(255, 255, 255, 0.05)',
+    borderColor: Overlay.fill,
     borderWidth: 1,
   },
   badgeContainer: {
@@ -814,22 +861,22 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
   },
   badge: {
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    backgroundColor: Overlay.fill,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
+    borderColor: Overlay.fillStrong,
   },
   badgeText: {
     color: Colors.textSecondary,
     fontSize: 9,
-    fontWeight: '500',
+    fontWeight: '500', fontFamily: 'Inter-Medium',
     textTransform: 'uppercase',
   },
   overlayBg: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0,0,0,0.8)',
+    backgroundColor: Overlay.scrim,
     justifyContent: 'center',
     paddingHorizontal: Spacing.marginMobile,
   },
@@ -839,7 +886,7 @@ const styles = StyleSheet.create({
   },
   intensityTitle: {
     ...Typography.headlineMd,
-    color: '#ffffff',
+    color: Colors.text,
     fontWeight: '700',
   },
   intensitySubtitle: {
@@ -859,7 +906,7 @@ const styles = StyleSheet.create({
     flex: 1,
     maxWidth: 48,
     borderRadius: Rounded.full,
-    backgroundColor: '#353534',
+    backgroundColor: Colors.surfaceContainerHighest,
   },
   ratingBarSelected: {
     backgroundColor: Colors.primary,
@@ -884,7 +931,7 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   notesInput: {
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    backgroundColor: Overlay.fill,
     borderRadius: 8,
     padding: Spacing.sm,
     color: Colors.text,
@@ -894,7 +941,7 @@ const styles = StyleSheet.create({
     textAlignVertical: 'top',
     marginTop: Spacing.md,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: Overlay.fillStrong,
   },
   intensityActionRow: {
     flexDirection: 'row',

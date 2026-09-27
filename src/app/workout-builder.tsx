@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, SafeAreaView, ActivityIndicator } from 'react-native';
+import { Touchable } from '../shared';
+import { Colors, Overlay } from '../constants/theme';
+import { View, Text, StyleSheet, ScrollView, SafeAreaView, ActivityIndicator } from 'react-native';
 import { useRouter } from 'expo-router';
 import { MaterialIcons } from '@expo/vector-icons';
 import { GlassCard } from '../shared/GlassCard';
@@ -67,22 +69,22 @@ export default function WorkoutBuilderScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-          <MaterialIcons name="arrow-back" size={24} color="#fff" />
-        </TouchableOpacity>
+        <Touchable onPress={() => router.back()} style={styles.backButton}>
+          <MaterialIcons name="arrow-back" size={24} color={Colors.text} />
+        </Touchable>
         <Text style={styles.title}>Smart Builder</Text>
         <View style={{ width: 24 }} />
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        <Text style={styles.subtitle}>Select what you want to train and we'll build the workout for you.</Text>
+        <Text style={styles.subtitle}>Select what you want to train and we&apos;ll build the workout for you.</Text>
 
         {/* STEP 1: Body Part */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>1. Target Area</Text>
           <View style={styles.chipGrid}>
             {BODY_PARTS.map(bp => (
-              <TouchableOpacity
+              <Touchable
                 key={bp.name}
                 style={[styles.chip, bodyPart === bp.name && styles.chipActive]}
                 onPress={() => {
@@ -92,7 +94,7 @@ export default function WorkoutBuilderScreen() {
                 }}
               >
                 <Text style={[styles.chipText, bodyPart === bp.name && styles.chipTextActive]}>{bp.name}</Text>
-              </TouchableOpacity>
+              </Touchable>
             ))}
           </View>
         </View>
@@ -103,13 +105,13 @@ export default function WorkoutBuilderScreen() {
             <Text style={styles.sectionTitle}>2. Muscle Focus (Optional)</Text>
             <View style={styles.chipGrid}>
               {activeBodyPartData.muscles.map(muscle => (
-                <TouchableOpacity
+                <Touchable
                   key={muscle}
                   style={[styles.chip, muscleFocus.includes(muscle) && styles.chipActive]}
                   onPress={() => toggleMuscleFocus(muscle)}
                 >
                   <Text style={[styles.chipText, muscleFocus.includes(muscle) && styles.chipTextActive]}>{muscle}</Text>
-                </TouchableOpacity>
+                </Touchable>
               ))}
             </View>
           </View>
@@ -121,13 +123,13 @@ export default function WorkoutBuilderScreen() {
             <Text style={styles.sectionTitle}>3. Available Equipment</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.horizontalScroll}>
               {EQUIPMENT_OPTIONS.map(eq => (
-                <TouchableOpacity
+                <Touchable
                   key={eq}
                   style={[styles.chip, equipment.includes(eq) && styles.chipActive]}
                   onPress={() => toggleEquipment(eq)}
                 >
                   <Text style={[styles.chipText, equipment.includes(eq) && styles.chipTextActive]}>{eq}</Text>
-                </TouchableOpacity>
+                </Touchable>
               ))}
             </ScrollView>
           </View>
@@ -139,13 +141,13 @@ export default function WorkoutBuilderScreen() {
             <Text style={styles.sectionTitle}>4. Duration ({duration} mins)</Text>
             <View style={styles.durationRow}>
               {[15, 30, 45, 60, 75, 90].map(mins => (
-                <TouchableOpacity
+                <Touchable
                   key={mins}
                   style={[styles.roundBtn, duration === mins && styles.roundBtnActive]}
                   onPress={() => setDuration(mins)}
                 >
                   <Text style={[styles.roundBtnText, duration === mins && styles.roundBtnTextActive]}>{mins}</Text>
-                </TouchableOpacity>
+                </Touchable>
               ))}
             </View>
           </View>
@@ -158,45 +160,45 @@ export default function WorkoutBuilderScreen() {
             
             <View style={styles.segmentedControl}>
               {(['Beginner', 'Intermediate', 'Advanced', 'Expert'] as ExperienceLevel[]).map(lvl => (
-                <TouchableOpacity 
+                <Touchable 
                   key={lvl} 
                   style={[styles.segment, experience === lvl && styles.segmentActive]}
                   onPress={() => setExperience(lvl)}
                 >
                   <Text style={[styles.segmentText, experience === lvl && styles.segmentTextActive]}>{lvl}</Text>
-                </TouchableOpacity>
+                </Touchable>
               ))}
             </View>
 
             <View style={[styles.segmentedControl, { marginTop: 16 }]}>
               {(['Light', 'Moderate', 'High', 'Extreme'] as IntensityLevel[]).map(lvl => (
-                <TouchableOpacity 
+                <Touchable 
                   key={lvl} 
                   style={[styles.segment, intensity === lvl && styles.segmentActive]}
                   onPress={() => setIntensity(lvl)}
                 >
                   <Text style={[styles.segmentText, intensity === lvl && styles.segmentTextActive]}>{lvl}</Text>
-                </TouchableOpacity>
+                </Touchable>
               ))}
             </View>
           </GlassCard>
         )}
 
         {step >= 2 && (
-          <TouchableOpacity 
+          <Touchable 
             style={[styles.generateBtn, isGenerating && styles.generateBtnDisabled]} 
             onPress={handleGenerate}
             disabled={isGenerating || !bodyPart}
           >
             {isGenerating ? (
-              <ActivityIndicator color="#000" />
+              <ActivityIndicator color={Colors.background} />
             ) : (
               <>
-                <MaterialIcons name="auto-awesome" size={24} color="#000" style={{ marginRight: 8 }} />
+                <MaterialIcons name="auto-awesome" size={24} color={Colors.background} style={{ marginRight: 8 }} />
                 <Text style={styles.generateBtnText}>Generate Workout</Text>
               </>
             )}
-          </TouchableOpacity>
+          </Touchable>
         )}
 
       </ScrollView>
@@ -207,7 +209,7 @@ export default function WorkoutBuilderScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#121212',
+    backgroundColor: Colors.surfaceDim,
   },
   header: {
     flexDirection: 'row',
@@ -221,7 +223,7 @@ const styles = StyleSheet.create({
     marginLeft: -8,
   },
   title: {
-    color: '#fff',
+    color: Colors.text,
     fontSize: 20,
     fontFamily: 'Inter-Bold',
   },
@@ -230,7 +232,7 @@ const styles = StyleSheet.create({
     paddingBottom: 100,
   },
   subtitle: {
-    color: '#a0a0a0',
+    color: Colors.textSecondary,
     fontSize: 16,
     fontFamily: 'Inter-Regular',
     marginBottom: 30,
@@ -240,7 +242,7 @@ const styles = StyleSheet.create({
     marginBottom: 30,
   },
   sectionTitle: {
-    color: '#fff',
+    color: Colors.text,
     fontSize: 18,
     fontFamily: 'Inter-SemiBold',
     marginBottom: 15,
@@ -253,23 +255,23 @@ const styles = StyleSheet.create({
   chip: {
     paddingHorizontal: 16,
     paddingVertical: 10,
-    backgroundColor: '#2a2a2a',
+    backgroundColor: Colors.surfaceContainerHigh,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#3a3a3a',
+    borderColor: Overlay.hairlineStrong,
     marginRight: 10,
     marginBottom: 10,
   },
   chipActive: {
-    backgroundColor: '#eaff00',
-    borderColor: '#eaff00',
+    backgroundColor: Colors.primary,
+    borderColor: Colors.primary,
   },
   chipText: {
-    color: '#fff',
+    color: Colors.text,
     fontFamily: 'Inter-Medium',
   },
   chipTextActive: {
-    color: '#000',
+    color: Colors.background,
     fontFamily: 'Inter-Bold',
   },
   horizontalScroll: {
@@ -285,19 +287,19 @@ const styles = StyleSheet.create({
     width: 50,
     height: 50,
     borderRadius: 25,
-    backgroundColor: '#2a2a2a',
+    backgroundColor: Colors.surfaceContainerHigh,
     alignItems: 'center',
     justifyContent: 'center',
   },
   roundBtnActive: {
-    backgroundColor: '#eaff00',
+    backgroundColor: Colors.primary,
   },
   roundBtnText: {
-    color: '#fff',
+    color: Colors.text,
     fontFamily: 'Inter-SemiBold',
   },
   roundBtnTextActive: {
-    color: '#000',
+    color: Colors.background,
   },
   advancedCard: {
     padding: 20,
@@ -305,7 +307,7 @@ const styles = StyleSheet.create({
   },
   segmentedControl: {
     flexDirection: 'row',
-    backgroundColor: '#1a1a1a',
+    backgroundColor: Colors.surface,
     borderRadius: 10,
     padding: 4,
     width: '100%',
@@ -317,20 +319,20 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   segmentActive: {
-    backgroundColor: '#eaff00',
+    backgroundColor: Colors.primary,
   },
   segmentText: {
-    color: '#a0a0a0',
+    color: Colors.textSecondary,
     fontFamily: 'Inter-Medium',
     fontSize: 12,
   },
   segmentTextActive: {
-    color: '#000',
+    color: Colors.background,
     fontFamily: 'Inter-Bold',
   },
   generateBtn: {
     flexDirection: 'row',
-    backgroundColor: '#eaff00',
+    backgroundColor: Colors.primary,
     borderRadius: 15,
     padding: 18,
     alignItems: 'center',
@@ -341,7 +343,7 @@ const styles = StyleSheet.create({
     opacity: 0.7,
   },
   generateBtnText: {
-    color: '#000',
+    color: Colors.background,
     fontSize: 18,
     fontFamily: 'Inter-Bold',
   }
