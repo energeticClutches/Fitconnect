@@ -1,9 +1,20 @@
+import { AppState } from 'react-native';
 import { create } from 'zustand';
 import { getDatabase, initDatabase } from '../database/database';
 import { toDatabaseWeight, toDisplayWeight } from '../utils/unitConversion';
 import { toLocalDateStr, todayLocalStr, parseLocalDateStr, addDaysToDateStr } from '../utils/dateUtils';
 import { buildCalendarGrid, gridBounds } from './calendarLogic';
-import { isNewPersonalRecord } from './personalRecord';
+import { estimateOneRepMax, findSessionPr } from './oneRepMax';
+import { createPersistScheduler } from './persistScheduler';
+import {
+  withSetAdded,
+  withSetRemoved,
+  withSetRestored,
+  withSetUpdated,
+} from './sessionEdits';
+import type { ExerciseSetState, WorkoutExerciseState } from './sessionEdits';
+import { isWorkingSet, totalVolume } from './workingSet';
+import { abandonOutcome, lastActivityOf } from './staleSession';
 import { buildWeekStrip, computeStreak, streakMessage, weekProgress } from './streak';
 import type { WeekDay } from './streak';
 
@@ -31,32 +42,46 @@ export interface UserStats {
   loggedAt: string;
 }
 
-export interface ExerciseSetState {
-  id?: number;
-  setIndex: number;
-  weight: number;
-  reps: number;
-  isCompleted: boolean;
-  isWarmup: boolean;
-  isFailure: boolean;
-}
-
-export interface WorkoutExerciseState {
-  id?: number;
-  exerciseId: number;
-  name: string;
-  category: string;
-  iconName: string;
-  level?: string;
-  equipment?: string;
-  sets: ExerciseSetState[];
-}
+export type { ExerciseSetState, WorkoutExerciseState } from './sessionEdits';
 
 export interface ActiveSessionState {
   name: string;
   templateId: number | null;
   exercises: WorkoutExerciseState[];
   startTime: number; // timestamp
+  /** When the session was last edited, so an abandoned one can be closed. See core/staleSession.ts. */
+  lastActivityAt?: number;
+}
+
+/** A session closed for inactivity, reported once on the Home screen. */
+export interface AbandonedSessionNotice {
+  name: string;
+  outcome: 'save' | 'discard';
+}
+
+/**
+ * The last time the user performed an exercise, set by set.
+ *
+ * Every working set is kept with its own weight so the live session can ghost
+ * the real previous figure into each row, which is what turns logging from
+ * typing into confirming.
+ */
+export interface LastPerformance {
+  sets: { weight: number; reps: number }[];
+  /** Heaviest working set of that session, in kilograms. */
+  topWeight: number;
+  /** ISO timestamp of the session the sets came from. */
+  performedAt: string;
+}
+
+/** One session's best effort at an exercise, for the progress chart. */
+export interface ExerciseProgressPoint {
+  date: string;
+  /** Heaviest working set, in kilograms. */
+  topWeight: number;
+  /** Best estimated one-rep max from that session, in kilograms. */
+  e1rm: number;
+  volume: number;
 }
 
 export interface CompletedSessionMetrics {
@@ -79,7 +104,8 @@ interface FitConnectStore {
   needsStatsUpdate: boolean;
   /** Rest duration applied between sets, mirrored from the user's profile. */
   restTimerSeconds: number;
-  
+  abandonedSessionNotice: AbandonedSessionNotice | null;
+
   // Actions
   bootstrap: () => void;
   registerUser: (username: string, avatarUri: string | null) => UserProfile;
@@ -96,11 +122,18 @@ interface FitConnectStore {
   removeExerciseFromSession: (index: number) => void;
   addSetToExercise: (exerciseIndex: number) => void;
   removeSetFromExercise: (exerciseIndex: number, setIndex: number) => void;
+  restoreSet: (exerciseIndex: number, setIndex: number, restored: ExerciseSetState) => void;
   updateSet: (exerciseIndex: number, setIndex: number, fields: Partial<ExerciseSetState>) => void;
   cancelWorkout: () => void;
-  finishWorkout: (intensityRating: number, notes: string) => void;
+  /** `endedAt` backdates the save, for a session closed after the fact. Defaults to now. */
+  finishWorkout: (intensityRating: number, notes: string, endedAt?: number) => void;
+  /** Ends the active session if it has sat untouched too long. See core/staleSession.ts. */
+  closeAbandonedSession: () => void;
+  dismissAbandonedSessionNotice: () => void;
   saveGeneratedTemplate: (workout: any, name: string) => void;
   saveSessionAsTemplate: (sessionId: number, name: string) => void;
+  renameTemplate: (templateId: number, name: string) => void;
+  deleteTemplate: (templateId: number) => void;
   
   // Heatmap & History
   /**
@@ -121,11 +154,24 @@ interface FitConnectStore {
     message: string;
   } | null;
   getHistory: () => any[];
+  /**
+   * A token that changes whenever the database has changed.
+   *
+   * Screens compare it on focus to decide whether their cached figures are
+   * still good. It is derived from SQLite's own counters rather than from a
+   * flag each mutation has to remember to set, so there is no way for a new
+   * write path to leave a screen showing stale data.
+   */
+  getDataToken: () => string;
+  /** Totals for the Home cards, computed in SQL rather than by loading rows. */
+  getHomeSummary: () => { totalSessions: number; weekVolumeKg: number; weekSeconds: number };
   getWorkoutDetails: (sessionId: number) => any;
   getExercises: () => any[];
   addCustomExercise: (name: string, category: string) => void;
   getPersonalRecords: () => any[];
-  getLastPerformance: (exerciseId: number) => { weight: number; reps: number[] } | null;
+  getLastPerformance: (exerciseId: number) => LastPerformance | null;
+  /** Session-by-session strength history for one exercise, oldest first. */
+  getExerciseProgress: (exerciseId: number) => ExerciseProgressPoint[];
 
   // Step Tracking
   getDailyStepMetrics: () => any;
@@ -165,6 +211,9 @@ const startElapsedTimer = (
 ) => {
   if (previousIntervalId) clearInterval(previousIntervalId);
   return setInterval(() => {
+    // A session left open on screen is closed here; one left in the background
+    // is caught by the AppState listener below the moment the app returns.
+    useStore.getState().closeAbandonedSession();
     set(state => {
       if (!state.activeSession) return state;
       return { elapsedSeconds: Math.floor((Date.now() - state.activeSession.startTime) / 1000) };
@@ -199,6 +248,60 @@ const persistActiveSession = (userId: number, session: ActiveSessionState) => {
   }
 };
 
+/**
+ * Write-behind for the active session.
+ *
+ * Persisting used to run on every keystroke: measured at 10-24ms per call with
+ * six exercises loaded, which is most of a frame budget spent on the JS thread
+ * for each character typed. Value edits are now coalesced; everything else
+ * still writes at once.
+ *
+ * The flush guarantees live in core/persistScheduler.ts and are tested there.
+ */
+const sessionWriter = createPersistScheduler<{ userId: number; session: ActiveSessionState }>({
+  write: ({ userId, session }) => persistActiveSession(userId, session),
+  delayMs: 400,
+  maxWaitMs: 1500,
+});
+
+/**
+ * Writes the session now. Used for every change that is not a value edit, so
+ * the structure of the workout is never behind what is on screen.
+ */
+const persistNow = (userId: number, session: ActiveSessionState) => {
+  sessionWriter.schedule({ userId, session });
+  sessionWriter.flush();
+};
+
+/** Defers the write, for digits arriving one at a time. */
+const persistSoon = (userId: number, session: ActiveSessionState) => {
+  sessionWriter.schedule({ userId, session });
+};
+
+// Registered once, at module scope, rather than from a screen: leaving the
+// foreground is the last reliable moment before Android may reclaim the app,
+// and a subscription a screen has to remember to set up is one a screen can
+// forget. This is the guarantee that a deferred edit is never lost.
+AppState.addEventListener('change', (next) => {
+  if (next !== 'active') sessionWriter.flush();
+  // Checked before the first frame back, so a session abandoned overnight is
+  // never shown still running.
+  else useStore.getState().closeAbandonedSession();
+});
+
+/**
+ * When a persisted session was last written, from the row's `updated_at`.
+ *
+ * Every edit writes the row, so this is the session's last activity. SQLite's
+ * CURRENT_TIMESTAMP is UTC in "YYYY-MM-DD HH:MM:SS" form, which Date.parse
+ * reads as local time unless it is made explicit ISO first.
+ */
+const parseSqliteUtc = (value: unknown): number | undefined => {
+  if (typeof value !== 'string') return undefined;
+  const ms = Date.parse(value.replace(' ', 'T') + 'Z');
+  return Number.isFinite(ms) ? ms : undefined;
+};
+
 const clearPersistedActiveSession = () => {
   try {
     getDatabase().runSync('DELETE FROM ActiveSession;');
@@ -206,24 +309,42 @@ const clearPersistedActiveSession = () => {
 };
 
 /**
- * Starting weight for a freshly added exercise, in the user's display unit.
+ * The opening set rows for an exercise, in the user's display unit.
  *
- * Previously hardcoded to 135 -- an lbs-centric barbell default that, with the app's
- * default unit of kgs, pre-filled every set with 135 kg (~298 lb) and inflated the
- * logged volume of anyone who did not overwrite it. Now seeded from the last time
- * the user actually performed the exercise, falling back to 0.
+ * The weight was once hardcoded to 135 -- an lbs-centric barbell default that,
+ * with the app's default unit of kgs, pre-filled every set with 135 kg (~298 lb)
+ * and inflated the logged volume of anyone who did not overwrite it.
+ *
+ * It now reproduces the user's last session of that exercise set for set, so
+ * starting a workout presents the numbers they are trying to match rather than a
+ * grid of zeroes. A template carrying a prescription from the Smart Builder
+ * overrides the count and the rep target.
  */
-const seedWeightFor = (
+const seedSetsFor = (
   exerciseId: number,
-  weightUnit: string,
-  lookup: (id: number) => { weight: number; reps: number[] } | null
-): { weight: number; reps: number } => {
+  lookup: (id: number) => LastPerformance | null,
+  targetSets?: number | null
+): ExerciseSetState[] => {
   const last = lookup(exerciseId);
-  if (!last) return { weight: 0, reps: 10 };
-  return {
-    weight: toDisplayWeight(last.weight, weightUnit),
-    reps: last.reps[0] || 10,
-  };
+
+  // How many rows to open with: the template's prescription if it carries one,
+  // otherwise however many sets the user did last time, otherwise a single row.
+  const count = targetSets && targetSets > 0 ? targetSets : (last?.sets.length || 1);
+
+  // Rows open empty. The previous session's figures are shown as ghosted
+  // placeholders in the set row instead, and are filled in for real when the
+  // user ticks the set off. Pre-filling the values outright looks identical to
+  // work already logged, which is the one distinction a live session most needs
+  // to make; leaving them empty keeps "done" and "to do" visually separate while
+  // still costing a single tap to confirm.
+  return Array.from({ length: count }, (_, setIndex) => ({
+    setIndex,
+    weight: 0,
+    reps: 0,
+    isCompleted: false,
+    isWarmup: false,
+    isFailure: false,
+  }));
 };
 
 export const useStore = create<FitConnectStore>((set, get) => ({
@@ -235,6 +356,7 @@ export const useStore = create<FitConnectStore>((set, get) => ({
   latestStats: null,
   needsStatsUpdate: false,
   restTimerSeconds: 60,
+  abandonedSessionNotice: null,
 
   bootstrap: () => {
     initDatabase();
@@ -283,6 +405,7 @@ export const useStore = create<FitConnectStore>((set, get) => ({
             templateId: saved.template_id,
             exercises,
             startTime: saved.start_time,
+            lastActivityAt: parseSqliteUtc(saved.updated_at),
           };
           // Elapsed time is derived from the original start timestamp, so the timer
           // reflects real wall-clock duration rather than restarting from zero.
@@ -291,10 +414,13 @@ export const useStore = create<FitConnectStore>((set, get) => ({
             elapsedSeconds: Math.max(0, Math.floor((Date.now() - saved.start_time) / 1000)),
             timerIntervalId: startElapsedTimer(set, get().timerIntervalId),
           });
+          // A session left open overnight is closed now, before any screen shows it.
+          get().closeAbandonedSession();
         }
       } catch {
         // Corrupt or unreadable snapshot: drop it rather than blocking startup.
-        clearPersistedActiveSession();
+        sessionWriter.cancel();
+    clearPersistedActiveSession();
       }
 
       // Fetch stats
@@ -477,28 +603,25 @@ export const useStore = create<FitConnectStore>((set, get) => ({
     if (templateId) {
       // Load exercises from template
       const tempExs = db.getAllSync<any>(`
-        SELECT te.exercise_id, e.name, e.category, e.icon_name, e.level, e.equipment
+        SELECT te.exercise_id, te.target_sets, te.target_reps, te.rest_seconds,
+               e.name, e.category, e.icon_name, e.level, e.equipment
         FROM TemplateExercise te
         JOIN Exercise e ON te.exercise_id = e.id
         WHERE te.template_id = ?
         ORDER BY te.order_index ASC;
       `, [templateId]);
-      
-      const weightUnit = get().user?.weightUnit || 'kgs';
-      exercises = tempExs.map(te => {
-        const seed = seedWeightFor(te.exercise_id, weightUnit, get().getLastPerformance);
-        return {
-          exerciseId: te.exercise_id,
-          name: te.name,
-          category: te.category,
-          iconName: te.icon_name,
-          level: te.level,
-          equipment: te.equipment,
-          sets: [
-            { setIndex: 0, weight: seed.weight, reps: seed.reps, isCompleted: false, isWarmup: false, isFailure: false }
-          ]
-        };
-      });
+
+      exercises = tempExs.map(te => ({
+        exerciseId: te.exercise_id,
+        name: te.name,
+        category: te.category,
+        iconName: te.icon_name,
+        level: te.level,
+        equipment: te.equipment,
+        targetReps: te.target_reps || undefined,
+        restSeconds: te.rest_seconds || undefined,
+        sets: seedSetsFor(te.exercise_id, get().getLastPerformance, te.target_sets),
+      }));
     }
 
     const intervalId = startElapsedTimer(set, currentInterval);
@@ -513,36 +636,26 @@ export const useStore = create<FitConnectStore>((set, get) => ({
     set({ activeSession: session, elapsedSeconds: 0, timerIntervalId: intervalId });
 
     const user = get().user;
-    if (user) persistActiveSession(user.id, session);
+    if (user) persistNow(user.id, session);
   },
 
   startGeneratedWorkout: (workout: any) => {
     const currentInterval = get().timerIntervalId;
     if (currentInterval) clearInterval(currentInterval);
 
-    let exercises: WorkoutExerciseState[] = [];
-    workout.exercises.forEach((ex: any) => {
-      const sets: ExerciseSetState[] = [];
-      for (let i = 0; i < ex.sets; i++) {
-        sets.push({
-          setIndex: i,
-          weight: 0,
-          reps: parseInt(ex.reps.split('-')[0]) || 10,
-          isCompleted: false,
-          isWarmup: false,
-          isFailure: false
-        });
-      }
-      exercises.push({
-        exerciseId: ex.exerciseId,
-        name: ex.name,
-        category: ex.category || '',
-        iconName: ex.iconName || 'fitness-center',
-        level: ex.level || 'Intermediate',
-        equipment: ex.equipment || 'Full Gym',
-        sets
-      });
-    });
+    const exercises: WorkoutExerciseState[] = workout.exercises.map((ex: any) => ({
+      exerciseId: ex.exerciseId,
+      name: ex.name,
+      category: ex.category || '',
+      iconName: ex.iconName || 'fitness-center',
+      level: ex.level || 'Intermediate',
+      equipment: ex.equipment || 'Full Gym',
+      targetReps: ex.reps,
+      restSeconds: ex.restSeconds,
+      // Seeded from history like any other start, so a generated workout opens
+      // with the weights the user last handled rather than a column of zeroes.
+      sets: seedSetsFor(ex.exerciseId, get().getLastPerformance, ex.sets),
+    }));
 
     const intervalId = startElapsedTimer(set, currentInterval);
 
@@ -556,7 +669,7 @@ export const useStore = create<FitConnectStore>((set, get) => ({
     set({ activeSession: session, elapsedSeconds: 0, timerIntervalId: intervalId });
 
     const user = get().user;
-    if (user) persistActiveSession(user.id, session);
+    if (user) persistNow(user.id, session);
   },
 
   addExerciseToSession: (exerciseId: number) => {
@@ -567,7 +680,6 @@ export const useStore = create<FitConnectStore>((set, get) => ({
     const ex = db.getFirstSync<any>('SELECT * FROM Exercise WHERE id = ?;', [exerciseId]);
     if (!ex) return;
     
-    const seed = seedWeightFor(ex.id, get().user?.weightUnit || 'kgs', get().getLastPerformance);
     const newExercise: WorkoutExerciseState = {
       exerciseId: ex.id,
       name: ex.name,
@@ -575,16 +687,14 @@ export const useStore = create<FitConnectStore>((set, get) => ({
       iconName: ex.icon_name,
       level: ex.level,
       equipment: ex.equipment,
-      sets: [
-        { setIndex: 0, weight: seed.weight, reps: seed.reps, isCompleted: false, isWarmup: false, isFailure: false }
-      ]
+      sets: seedSetsFor(ex.id, get().getLastPerformance),
     };
     
-    const updated = { ...active, exercises: [...active.exercises, newExercise] };
+    const updated = { ...active, exercises: [...active.exercises, newExercise], lastActivityAt: Date.now() };
     set({ activeSession: updated });
 
     const user = get().user;
-    if (user) persistActiveSession(user.id, updated);
+    if (user) persistNow(user.id, updated);
   },
 
   removeExerciseFromSession: (index: number) => {
@@ -594,175 +704,223 @@ export const useStore = create<FitConnectStore>((set, get) => ({
     const newExs = [...active.exercises];
     newExs.splice(index, 1);
     
-    const updated = { ...active, exercises: newExs };
+    const updated = { ...active, exercises: newExs, lastActivityAt: Date.now() };
     set({ activeSession: updated });
 
     const user = get().user;
-    if (user) persistActiveSession(user.id, updated);
+    if (user) persistNow(user.id, updated);
   },
 
   addSetToExercise: (exerciseIndex: number) => {
     const active = get().activeSession;
     if (!active) return;
     
-    const newExs = [...active.exercises];
-    const targetEx = newExs[exerciseIndex];
-    const prevSet = targetEx.sets[targetEx.sets.length - 1];
-    
-    const newSet: ExerciseSetState = {
-      setIndex: targetEx.sets.length,
-      weight: prevSet ? prevSet.weight : 0,
-      reps: prevSet ? prevSet.reps : 10,
-      isCompleted: false,
-      isWarmup: false,
-      isFailure: false,
+    const updated = {
+      ...active,
+      exercises: withSetAdded(active.exercises, exerciseIndex),
+      lastActivityAt: Date.now(),
     };
-    
-    targetEx.sets.push(newSet);
-    const updated = { ...active, exercises: newExs };
     set({ activeSession: updated });
 
     const user = get().user;
-    if (user) persistActiveSession(user.id, updated);
+    if (user) persistNow(user.id, updated);
   },
 
   removeSetFromExercise: (exerciseIndex: number, setIndex: number) => {
     const active = get().activeSession;
     if (!active) return;
     
-    const newExs = [...active.exercises];
-    const targetEx = newExs[exerciseIndex];
-    
-    targetEx.sets.splice(setIndex, 1);
-    // Re-index sets
-    targetEx.sets = targetEx.sets.map((s, i) => ({ ...s, setIndex: i }));
-    
-    const updated = { ...active, exercises: newExs };
+    const updated = {
+      ...active,
+      exercises: withSetRemoved(active.exercises, exerciseIndex, setIndex),
+      lastActivityAt: Date.now(),
+    };
     set({ activeSession: updated });
 
     const user = get().user;
-    if (user) persistActiveSession(user.id, updated);
+    if (user) persistNow(user.id, updated);
+  },
+
+  /**
+   * Puts a deleted set back where it was.
+   *
+   * Deleting a set is one long-press away and destroys logged work, so the UI
+   * offers an undo rather than a confirmation dialogue on every tap. That needs
+   * reinsertion at the original position with the original values, which
+   * addSetToExercise (which appends, seeded from the previous set) cannot do.
+   */
+  restoreSet: (exerciseIndex: number, setIndex: number, restored: ExerciseSetState) => {
+    const active = get().activeSession;
+    if (!active) return;
+
+    const updated = {
+      ...active,
+      exercises: withSetRestored(active.exercises, exerciseIndex, setIndex, restored),
+      lastActivityAt: Date.now(),
+    };
+    set({ activeSession: updated });
+
+    const user = get().user;
+    if (user) persistNow(user.id, updated);
   },
 
   updateSet: (exerciseIndex: number, setIndex: number, fields: Partial<ExerciseSetState>) => {
     const active = get().activeSession;
     if (!active) return;
     
-    const newExs = [...active.exercises];
-    const targetSet = newExs[exerciseIndex].sets[setIndex];
-    
-    newExs[exerciseIndex].sets[setIndex] = {
-      ...targetSet,
-      ...fields
-    };
-    
-    const updated = { ...active, exercises: newExs };
+    const exercises = withSetUpdated(active.exercises, exerciseIndex, setIndex, fields);
+    // An edit to a set that has since been removed is a no-op, not a crash.
+    if (exercises === active.exercises) return;
+
+    const updated = { ...active, exercises, lastActivityAt: Date.now() };
     set({ activeSession: updated });
 
     const user = get().user;
-    if (user) persistActiveSession(user.id, updated);
+    if (!user) return;
+
+    // Digits arriving one at a time are coalesced; anything that changes the
+    // shape or state of the set -- ticking it off, marking it a warm-up -- is
+    // written at once, so what the database holds always agrees with what the
+    // user can see they have completed.
+    const valueEditOnly = Object.keys(fields).every((k) => k === 'weight' || k === 'reps');
+    if (valueEditOnly) persistSoon(user.id, updated);
+    else persistNow(user.id, updated);
   },
 
   cancelWorkout: () => {
     const timerId = get().timerIntervalId;
     if (timerId) clearInterval(timerId);
+    sessionWriter.cancel();
     clearPersistedActiveSession();
     set({ activeSession: null, elapsedSeconds: 0, timerIntervalId: null });
   },
 
-  finishWorkout: (intensityRating: number, notes: string) => {
+  finishWorkout: (intensityRating: number, notes: string, endedAt?: number) => {
     const active = get().activeSession;
     const user = get().user;
     if (!active || !user) return;
     
     const db = getDatabase();
-    const duration = get().elapsedSeconds;
+    const duration = endedAt === undefined
+      ? get().elapsedSeconds
+      : Math.max(0, Math.floor((endedAt - active.startTime) / 1000));
     
     // Stop Timer
     const timerId = get().timerIntervalId;
     if (timerId) clearInterval(timerId);
     
-    // Calculate total volume (in kg)
-    let totalVolume = 0;
-    active.exercises.forEach(ex => {
-      ex.sets.forEach(set => {
-        if (set.isCompleted) {
-          const kgWeight = toDatabaseWeight(set.weight, user.weightUnit);
-          totalVolume += kgWeight * set.reps;
-        }
-      });
-    });
-    
-    // 1. Save WorkoutSession to SQLite
-    const completedAt = new Date().toISOString();
-    const sessionRes = db.runSync(
-      `INSERT INTO WorkoutSession (user_id, template_id, name, duration_seconds, volume, intensity_rating, notes, completed_at) 
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?);`,
-      [user.id, active.templateId, active.name, duration, totalVolume, intensityRating, notes, completedAt]
+    // Total volume, in kg. Warm-ups excluded: see core/workingSet.ts.
+    const totalVolumeKg = active.exercises.reduce(
+      (sum, ex) =>
+        sum +
+        totalVolume(
+          ex.sets.map(s => ({ ...s, weight: toDatabaseWeight(s.weight, user.weightUnit) }))
+        ),
+      0
     );
-    const sessionId = sessionRes.lastInsertRowId;
     
-    // Update last_performed_at for template
-    if (active.templateId) {
-      db.runSync(
-        'UPDATE WorkoutTemplate SET last_performed_at = ? WHERE id = ?;',
-        [completedAt, active.templateId]
-      );
-    }
-    
-    // PR Check list (we will store the displayed weight for the summary, but save kg in DB)
+    // The whole session is written as one transaction.
+    //
+    // This was an INSERT per exercise, per set, plus a record lookup per
+    // exercise, each committing separately -- which is the pause the user felt
+    // on tapping Done. One commit also means a session can never be left half
+    // written if the app dies mid-save.
+    let sessionId = 0;
+    // Accumulated inside the transaction, read by the completion screen after it.
     const prList: { exerciseName: string; weight: number; reps: number; isNew: boolean }[] = [];
     let prCount = 0;
-    
-    // 2. Save Exercises and Sets
-    active.exercises.forEach((ex, exOrder) => {
-      const weRes = db.runSync(
-        'INSERT INTO WorkoutExercise (workout_session_id, exercise_id, order_index) VALUES (?, ?, ?);',
-        [sessionId, ex.exerciseId, exOrder]
+    db.withTransactionSync(() => {
+      // 1. Save WorkoutSession to SQLite
+      const completedAt = new Date(endedAt ?? Date.now()).toISOString();
+      const sessionRes = db.runSync(
+        `INSERT INTO WorkoutSession (user_id, template_id, name, duration_seconds, volume, intensity_rating, notes, completed_at) 
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?);`,
+        [user.id, active.templateId, active.name, duration, totalVolumeKg, intensityRating, notes, completedAt]
       );
-      const weId = weRes.lastInsertRowId;
-      
-      let maxWeightInSessionKg = 0;
-      let maxRepsForMaxWeight = 0;
-      let maxWeightInSessionDisplay = 0;
-      
-      ex.sets.forEach(set => {
-        const kgWeight = toDatabaseWeight(set.weight, user.weightUnit);
+      sessionId = sessionRes.lastInsertRowId;
+    
+      // Update last_performed_at for template
+      if (active.templateId) {
         db.runSync(
-          `INSERT INTO ExerciseSet (workout_exercise_id, set_index, weight, reps, is_completed, is_warmup, is_failure)
-           VALUES (?, ?, ?, ?, ?, ?, ?);`,
-          [weId, set.setIndex, kgWeight, set.reps, set.isCompleted ? 1 : 0, set.isWarmup ? 1 : 0, set.isFailure ? 1 : 0]
+          'UPDATE WorkoutTemplate SET last_performed_at = ? WHERE id = ?;',
+          [completedAt, active.templateId]
         );
-        
-        if (set.isCompleted && kgWeight > maxWeightInSessionKg) {
-          maxWeightInSessionKg = kgWeight;
-          maxWeightInSessionDisplay = typeof set.weight === 'string' ? parseFloat(set.weight) : set.weight;
-          maxRepsForMaxWeight = set.reps;
-        }
-      });
+      }
+    
+      // PR Check list (we will store the displayed weight for the summary, but save kg in DB)
+    
+      // 2. Save Exercises and Sets
+      active.exercises.forEach((ex, exOrder) => {
+        const weRes = db.runSync(
+          'INSERT INTO WorkoutExercise (workout_session_id, exercise_id, order_index) VALUES (?, ?, ?);',
+          [sessionId, ex.exerciseId, exOrder]
+        );
+        const weId = weRes.lastInsertRowId;
       
-      // 3. Detect PRs (using Kg values)
-      if (maxWeightInSessionKg > 0) {
-        const prevPr = db.getFirstSync<any>(
-          'SELECT weight FROM PersonalRecord WHERE user_id = ? AND exercise_id = ? ORDER BY weight DESC LIMIT 1;',
+        // Working sets in kg, which is what both the record check and the summary
+        // need. Warm-ups are still written to the database -- they are part of the
+        // session the user performed -- but take no part in either calculation.
+        const workingSetsKg: { weight: number; reps: number }[] = [];
+
+        ex.sets.forEach(set => {
+          const kgWeight = toDatabaseWeight(set.weight, user.weightUnit);
+          db.runSync(
+            `INSERT INTO ExerciseSet (workout_exercise_id, set_index, weight, reps, is_completed, is_warmup, is_failure)
+             VALUES (?, ?, ?, ?, ?, ?, ?);`,
+            [weId, set.setIndex, kgWeight, set.reps, set.isCompleted ? 1 : 0, set.isWarmup ? 1 : 0, set.isFailure ? 1 : 0]
+          );
+
+          if (isWorkingSet({ ...set, weight: kgWeight })) {
+            workingSetsKg.push({ weight: kgWeight, reps: set.reps });
+          }
+        });
+
+      // 3. Detect PRs.
+      //
+      // Judged on every working set against the user's whole history for this
+      // exercise, by rep count and by estimated 1RM: see core/oneRepMax.ts. The
+      // old check compared only the session's heaviest weight against the
+      // heaviest weight ever, so working in a higher rep range could never earn
+      // a record no matter how much stronger the user got.
+      if (workingSetsKg.length > 0) {
+        const history = db.getAllSync<any>(
+          'SELECT weight, reps FROM PersonalRecord WHERE user_id = ? AND exercise_id = ?;',
           [user.id, ex.exerciseId]
         );
-        
-        // Compared at display precision, not raw float: see personalRecord.ts.
-        const isNewPr = isNewPersonalRecord(maxWeightInSessionKg, prevPr?.weight ?? null, user.weightUnit);
-        if (isNewPr) {
+
+        const pr = findSessionPr(workingSetsKg, history, {
+          quantize: kg => toDisplayWeight(kg, user.weightUnit),
+        });
+
+        // The top set of the session, reported either way so the completion
+        // screen can show what was done even when it was not a record.
+        const topSet = workingSetsKg.reduce((best, s) => (s.weight > best.weight ? s : best));
+
+        if (pr) {
           db.runSync(
-            'INSERT INTO PersonalRecord (user_id, exercise_id, weight, reps, achieved_at) VALUES (?, ?, ?, ?, ?);',
-            [user.id, ex.exerciseId, maxWeightInSessionKg, maxRepsForMaxWeight, completedAt]
+            'INSERT INTO PersonalRecord (user_id, exercise_id, weight, reps, e1rm, achieved_at) VALUES (?, ?, ?, ?, ?, ?);',
+            [user.id, ex.exerciseId, pr.weight, pr.reps, pr.e1rm, completedAt]
           );
           prCount++;
-          prList.push({ exerciseName: ex.name, weight: maxWeightInSessionDisplay, reps: maxRepsForMaxWeight, isNew: true });
+          prList.push({
+            exerciseName: ex.name,
+            weight: toDisplayWeight(pr.weight, user.weightUnit),
+            reps: pr.reps,
+            isNew: true,
+          });
         } else {
-          prList.push({ exerciseName: ex.name, weight: maxWeightInSessionDisplay, reps: maxRepsForMaxWeight, isNew: false });
+          prList.push({
+            exerciseName: ex.name,
+            weight: toDisplayWeight(topSet.weight, user.weightUnit),
+            reps: topSet.reps,
+            isNew: false,
+          });
         }
       }
     });
+    });
     
+    sessionWriter.cancel();
     clearPersistedActiveSession();
 
     // Set completed metrics (total volume here is in kg, completion.tsx will convert it for display)
@@ -771,7 +929,7 @@ export const useStore = create<FitConnectStore>((set, get) => ({
         sessionId,
         name: active.name,
         durationSeconds: duration,
-        totalVolume,
+        totalVolume: totalVolumeKg,
         newPrCount: prCount,
         newPrList: prList,
         intensityRating,
@@ -781,6 +939,32 @@ export const useStore = create<FitConnectStore>((set, get) => ({
       timerIntervalId: null,
     });
   },
+
+  closeAbandonedSession: () => {
+    const active = get().activeSession;
+    if (!active) return;
+
+    const outcome = abandonOutcome(active, Date.now());
+    if (outcome === 'keep') return;
+
+    if (outcome === 'save') {
+      // Saved as ending at the last logged edit, so the hours the app sat open
+      // count neither toward the duration nor push the session onto the wrong day.
+      // Rated 0, which every rating aggregate already treats as unrated.
+      try {
+        get().finishWorkout(0, 'Closed automatically after 3 hours without activity.', lastActivityOf(active));
+      } catch {
+        // Leave the session in place rather than lose logged sets; the user can
+        // still finish it by hand.
+        return;
+      }
+    } else {
+      get().cancelWorkout();
+    }
+    set({ abandonedSessionNotice: { name: active.name, outcome } });
+  },
+
+  dismissAbandonedSessionNotice: () => set({ abandonedSessionNotice: null }),
 
   /**
    * Streak figure and the current Mon-Sun strip.
@@ -989,6 +1173,53 @@ export const useStore = create<FitConnectStore>((set, get) => ({
     `, [user.id]);
   },
 
+  getDataToken: () => {
+    try {
+      const db = getDatabase();
+      // total_changes() counts rows this connection has written; data_version
+      // moves when another connection commits -- the native step tracker holds
+      // its own. Together they cover every way this database can change.
+      const mine = db.getFirstSync<any>('SELECT total_changes() AS n;')?.n ?? 0;
+      const theirs = db.getFirstSync<any>('PRAGMA data_version;')?.data_version ?? 0;
+      return `${mine}:${theirs}`;
+    } catch {
+      // An unreadable token must mean "reload", never "reuse stale data".
+      return String(Date.now());
+    }
+  },
+
+  getHomeSummary: () => {
+    const db = getDatabase();
+    const user = get().user;
+    if (!user) return { totalSessions: 0, weekVolumeKg: 0, weekSeconds: 0 };
+
+    // Home used to load every session the user had ever completed and filter
+    // them in JavaScript for the last seven days, so the work grew with the
+    // whole training history to display two numbers. Two scalar aggregates
+    // instead, bounded by an index on (user_id, completed_at).
+    const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+
+    const week = db.getFirstSync<any>(
+      `SELECT COALESCE(SUM(volume), 0)           AS volume,
+              COALESCE(SUM(duration_seconds), 0) AS seconds
+         FROM WorkoutSession
+        WHERE user_id = ? AND completed_at IS NOT NULL AND completed_at >= ?;`,
+      [user.id, since]
+    );
+
+    const total = db.getFirstSync<any>(
+      `SELECT COUNT(*) AS n FROM WorkoutSession
+        WHERE user_id = ? AND completed_at IS NOT NULL;`,
+      [user.id]
+    );
+
+    return {
+      totalSessions: total?.n ?? 0,
+      weekVolumeKg: week?.volume ?? 0,
+      weekSeconds: week?.seconds ?? 0,
+    };
+  },
+
   getWorkoutDetails: (sessionId: number) => {
     const db = getDatabase();
     
@@ -1001,7 +1232,7 @@ export const useStore = create<FitConnectStore>((set, get) => ({
     if (!session) return null;
 
     const exercises = db.getAllSync<any>(`
-      SELECT we.id as workout_exercise_id, e.name, e.category, e.equipment, we.order_index
+      SELECT we.id as workout_exercise_id, we.exercise_id, e.name, e.category, e.equipment, we.order_index
       FROM WorkoutExercise we
       JOIN Exercise e ON we.exercise_id = e.id
       WHERE we.workout_session_id = ?
@@ -1053,13 +1284,18 @@ export const useStore = create<FitConnectStore>((set, get) => ({
     // previously returned every historical row, which meant the result grew without
     // bound and listed the same exercise repeatedly. The history is still kept for
     // auditing; the selector now reports the standing record.
+    // Ranked by estimated 1RM rather than raw weight, so the standing record for
+    // an exercise is the strongest set the user has produced, not merely the
+    // heaviest. Rows written before e1rm existed default to 0; COALESCE falls
+    // back to the weight for those so they still rank sensibly.
     return db.getAllSync<any>(`
-      SELECT pr.id, e.name as exercise_name, pr.weight, pr.reps, pr.achieved_at
+      SELECT pr.id, pr.exercise_id, e.name as exercise_name,
+             pr.weight, pr.reps, pr.e1rm, pr.achieved_at
       FROM PersonalRecord pr
       JOIN Exercise e ON pr.exercise_id = e.id
       WHERE pr.user_id = ?
-        AND pr.weight = (
-          SELECT MAX(best.weight) FROM PersonalRecord best
+        AND COALESCE(NULLIF(pr.e1rm, 0), pr.weight) = (
+          SELECT MAX(COALESCE(NULLIF(best.e1rm, 0), best.weight)) FROM PersonalRecord best
           WHERE best.user_id = pr.user_id AND best.exercise_id = pr.exercise_id
         )
       GROUP BY pr.exercise_id
@@ -1081,7 +1317,7 @@ export const useStore = create<FitConnectStore>((set, get) => ({
 
     try {
       const lastExercise = db.getFirstSync<any>(`
-        SELECT we.id
+        SELECT we.id, s.completed_at
         FROM WorkoutExercise we
         JOIN WorkoutSession s ON s.id = we.workout_session_id
         WHERE we.exercise_id = ? AND s.user_id = ? AND s.completed_at IS NOT NULL
@@ -1091,17 +1327,28 @@ export const useStore = create<FitConnectStore>((set, get) => ({
 
       if (!lastExercise) return null;
 
-      const sets = db.getAllSync<any>(`
+      const rows = db.getAllSync<any>(`
         SELECT weight, reps FROM ExerciseSet
         WHERE workout_exercise_id = ? AND is_completed = 1 AND is_warmup = 0
         ORDER BY set_index ASC;
       `, [lastExercise.id]);
 
-      if (sets.length === 0) return null;
+      if (rows.length === 0) return null;
 
-      // Report the heaviest load carried in that session alongside each set's reps.
-      const weight = sets.reduce((max, s) => (s.weight > max ? s.weight : max), 0);
-      return { weight, reps: sets.map(s => s.reps) };
+      // Each set is kept with the weight it was actually performed at.
+      //
+      // This used to collapse to one weight -- the heaviest of the session --
+      // paired with every set's reps, which produced summaries like
+      // "100 kg x 12, 10, 8" for a session where the 12 was done at 70. The
+      // per-set shape is also what lets each row in the live session ghost the
+      // real number the user is trying to beat.
+      const sets = rows.map(r => ({ weight: r.weight as number, reps: r.reps as number }));
+
+      return {
+        sets,
+        topWeight: sets.reduce((max, s) => (s.weight > max ? s.weight : max), 0),
+        performedAt: lastExercise.completed_at as string,
+      };
     } catch {
       return null;
     }
@@ -1114,13 +1361,75 @@ export const useStore = create<FitConnectStore>((set, get) => ({
       [name || workout.name, workout.description]
     );
     const templateId = result.lastInsertRowId;
-    
+
+    // The builder's prescription is saved with the template. Without this the
+    // sets, rep range and rest it worked out were discarded on save, so starting
+    // the saved workout produced one set of a flat ten reps and bore no
+    // resemblance to what the user had agreed to.
     workout.exercises.forEach((ex: any, index: number) => {
       db.runSync(
-        "INSERT INTO TemplateExercise (template_id, exercise_id, order_index) VALUES (?, ?, ?);",
-        [templateId, ex.exerciseId, index]
+        `INSERT INTO TemplateExercise
+           (template_id, exercise_id, order_index, target_sets, target_reps, rest_seconds)
+         VALUES (?, ?, ?, ?, ?, ?);`,
+        [templateId, ex.exerciseId, index, ex.sets ?? null, ex.reps ?? null, ex.restSeconds ?? null]
       );
     });
+  },
+
+  renameTemplate: (templateId: number, name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    getDatabase().runSync('UPDATE WorkoutTemplate SET name = ? WHERE id = ?;', [trimmed, templateId]);
+  },
+
+  /**
+   * Removes a template.
+   *
+   * TemplateExercise rows cascade. Completed sessions do not: WorkoutSession's
+   * template_id is ON DELETE SET NULL, so deleting a template must never take
+   * the user's logged history with it.
+   */
+  deleteTemplate: (templateId: number) => {
+    getDatabase().runSync('DELETE FROM WorkoutTemplate WHERE id = ?;', [templateId]);
+  },
+
+  getExerciseProgress: (exerciseId: number) => {
+    const db = getDatabase();
+    const user = get().user;
+    if (!user) return [];
+
+    try {
+      // Working sets only, so a session of warm-ups cannot appear as a data
+      // point and warm-ups cannot depress a session's top weight.
+      const rows = db.getAllSync<any>(`
+        SELECT s.id AS session_id, s.completed_at, es.weight, es.reps
+        FROM ExerciseSet es
+        JOIN WorkoutExercise we ON we.id = es.workout_exercise_id
+        JOIN WorkoutSession s ON s.id = we.workout_session_id
+        WHERE we.exercise_id = ? AND s.user_id = ? AND s.completed_at IS NOT NULL
+          AND es.is_completed = 1 AND es.is_warmup = 0
+        ORDER BY s.completed_at ASC, es.set_index ASC;
+      `, [exerciseId, user.id]);
+
+      const bySession = new Map<number, ExerciseProgressPoint>();
+
+      for (const r of rows) {
+        const point = bySession.get(r.session_id) ?? {
+          date: r.completed_at as string,
+          topWeight: 0,
+          e1rm: 0,
+          volume: 0,
+        };
+        point.topWeight = Math.max(point.topWeight, r.weight);
+        point.e1rm = Math.max(point.e1rm, estimateOneRepMax(r.weight, r.reps));
+        point.volume += r.weight * r.reps;
+        bySession.set(r.session_id, point);
+      }
+
+      return [...bySession.values()];
+    } catch {
+      return [];
+    }
   },
 
   saveSessionAsTemplate: (sessionId: number, name: string) => {

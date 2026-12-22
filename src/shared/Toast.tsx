@@ -4,6 +4,7 @@ import Animated, { FadeInUp, FadeOutUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { Colors, Overlay, Rounded, Spacing, Typography } from '../constants/theme';
+import { Touchable } from './Pressable';
 
 interface ToastProps {
   visible: boolean;
@@ -12,6 +13,13 @@ interface ToastProps {
   onHide: () => void;
   /** Milliseconds on screen before auto-dismiss. */
   duration?: number;
+  /**
+   * An optional single action, such as undoing what the toast is reporting.
+   *
+   * Its presence makes the banner interactive; without one it stays transparent
+   * to touches so it cannot intercept a tap meant for the screen beneath.
+   */
+  action?: { label: string; onPress: () => void };
 }
 
 /**
@@ -21,7 +29,7 @@ interface ToastProps {
  * alert is the wrong instrument: it interrupts, steals focus and demands a tap to
  * clear something the user already knew. A toast confirms and withdraws.
  */
-export function Toast({ visible, message, icon = 'check-circle', onHide, duration = 2200 }: ToastProps) {
+export function Toast({ visible, message, icon = 'check-circle', onHide, duration = 2200, action }: ToastProps) {
   const insets = useSafeAreaInsets();
 
   useEffect(() => {
@@ -36,7 +44,7 @@ export function Toast({ visible, message, icon = 'check-circle', onHide, duratio
     <Animated.View
       entering={FadeInUp.springify().damping(18)}
       exiting={FadeOutUp.duration(180)}
-      pointerEvents="none"
+      pointerEvents={action ? 'box-none' : 'none'}
       accessibilityLiveRegion="polite"
       style={[styles.wrapper, { top: insets.top + Spacing.xs }]}
     >
@@ -45,6 +53,19 @@ export function Toast({ visible, message, icon = 'check-circle', onHide, duratio
         <Text style={styles.text} numberOfLines={2}>
           {message}
         </Text>
+        {action && (
+          <Touchable
+            haptic="selection"
+            onPress={() => {
+              action.onPress();
+              onHide();
+            }}
+            style={styles.action}
+            accessibilityLabel={action.label}
+          >
+            <Text style={styles.actionText}>{action.label}</Text>
+          </Touchable>
+        )}
       </View>
     </Animated.View>
   );
@@ -74,5 +95,16 @@ const styles = StyleSheet.create({
     ...Typography.labelLg,
     color: Colors.text,
     flexShrink: 1,
+  },
+  action: {
+    paddingVertical: 2,
+    paddingHorizontal: Spacing.xs,
+    marginLeft: 2,
+    borderRadius: Rounded.full,
+    backgroundColor: Overlay.primarySoft,
+  },
+  actionText: {
+    ...Typography.labelLg,
+    color: Colors.primary,
   },
 });

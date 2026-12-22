@@ -59,6 +59,7 @@ export default function FootstepsScreen() {
   const getStepAchievements = useStore(state => state.getStepAchievements);
   const getWeeklyStepProgress = useStore(state => state.getWeeklyStepProgress);
   const enableStepTracking = useStore(state => state.enableStepTracking);
+  const getDataToken = useStore(state => state.getDataToken);
 
   const [stepMetrics, setStepMetrics] = useState<any>(EMPTY_METRICS);
   const [streak, setStreak] = useState(0);
@@ -70,7 +71,16 @@ export default function FootstepsScreen() {
   // while visible -- the background service writes to it from outside React.
   useFocusEffect(
     useCallback(() => {
-      const refresh = () => {
+      // Five selectors, each hitting SQLite, were re-run every 15 seconds whether
+      // or not any steps had been recorded. The token is a single scalar read and
+      // moves when the native tracker commits on its own connection, so a quiet
+      // period now costs one query instead of a dozen.
+      let lastToken: string | null = null;
+      const refresh = (force = false) => {
+        const token = getDataToken();
+        if (!force && token === lastToken) return;
+        lastToken = token;
+
         setStepMetrics(getDailyStepMetrics());
         setStreak(getStepStreak());
         setBuckets(getTodayStepBuckets());
@@ -79,12 +89,12 @@ export default function FootstepsScreen() {
       };
 
       // Prompt for ACTIVITY_RECOGNITION here, in the context where steps matter.
-      enableStepTracking().finally(refresh);
-      refresh();
+      enableStepTracking().finally(() => refresh(true));
+      refresh(true);
 
       const interval = setInterval(refresh, 15000);
       return () => clearInterval(interval);
-    }, [getDailyStepMetrics, getStepStreak, getTodayStepBuckets, getStepAchievements, getWeeklyStepProgress, enableStepTracking])
+    }, [getDailyStepMetrics, getStepStreak, getTodayStepBuckets, getStepAchievements, getWeeklyStepProgress, enableStepTracking, getDataToken])
   );
 
   const goal = stepMetrics.daily_step_goal || 10000;

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Modal, StyleSheet, Text, View } from 'react-native';
-import Animated, { FadeIn, FadeOut, SlideInDown, SlideOutDown } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { Colors, Motion, Overlay, Rounded, Spacing, Typography } from '../constants/theme';
@@ -45,7 +45,13 @@ export function ConfirmSheet({
   const insets = useSafeAreaInsets();
 
   return (
-    <Modal visible={visible} transparent animationType="none" onRequestClose={onDismiss}>
+    // The sheet itself is deliberately not given a Reanimated entering/exiting
+    // layout animation. A SlideInDown on the sheet left its touch region at the
+    // off-screen position it animated from, so every button in every
+    // confirmation was unreachable: the sheet could be dismissed by tapping the
+    // scrim but never confirmed. The Modal's own fade moves nothing, so the hit
+    // region matches what is on screen.
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onDismiss}>
       <Animated.View
         entering={FadeIn.duration(Motion.duration.fast)}
         exiting={FadeOut.duration(Motion.duration.fast)}
@@ -62,9 +68,7 @@ export function ConfirmSheet({
           <View />
         </Touchable>
 
-        <Animated.View
-          entering={SlideInDown.springify().damping(Motion.spring.entrance.damping)}
-          exiting={SlideOutDown.duration(Motion.duration.base)}
+        <View
           style={[styles.sheet, { paddingBottom: Math.max(Spacing.md, insets.bottom + Spacing.sm) }]}
         >
           <View style={styles.grabber} />
@@ -88,7 +92,7 @@ export function ConfirmSheet({
               />
             ))}
           </View>
-        </Animated.View>
+        </View>
       </Animated.View>
     </Modal>
   );
@@ -104,6 +108,13 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFill,
   },
   sheet: {
+    // Above the dismiss scrim for both drawing and hit-testing. The scrim is an
+    // absolutely positioned full-screen sibling, and without an explicit order
+    // it swallowed the taps aimed at the sheet's own buttons -- leaving every
+    // confirmation dismissable but impossible to confirm. `elevation` is what
+    // Android orders touch by; `zIndex` covers iOS.
+    zIndex: 1,
+    elevation: 1,
     backgroundColor: Colors.surfaceContainer,
     borderTopLeftRadius: Rounded.xl,
     borderTopRightRadius: Rounded.xl,

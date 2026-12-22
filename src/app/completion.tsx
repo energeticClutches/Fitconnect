@@ -121,7 +121,12 @@ export default function WorkoutCompletion() {
                 <View key={idx} style={styles.prRow}>
                   <Text style={styles.prExName}>{pr.exerciseName}</Text>
                   <View style={styles.prMetricRow}>
-                    <Text style={styles.prWeight}>{pr.weight} {user?.weightUnit || 'kgs'}</Text>
+                    {/* Reps included because a record is now judged per rep
+                        count: "105 kg" alone cannot show why five reps at 105
+                        beat the standing best. */}
+                    <Text style={styles.prWeight}>
+                      {pr.weight} {user?.weightUnit || 'kgs'} × {pr.reps}
+                    </Text>
                     {pr.isNew && (
                       <View style={styles.newPrBadge}>
                         <Text style={styles.newPrBadgeText}>NEW PR</Text>

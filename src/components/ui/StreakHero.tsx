@@ -1,13 +1,15 @@
-import React, { useEffect } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import Animated, {
+  cancelAnimation,
   Easing,
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
+import { useFocusEffect } from 'expo-router';
 import { MaterialIcons } from '@expo/vector-icons';
 import { Colors, Overlay, Rounded, Spacing, TabularNums, Typography } from '../../constants/theme';
 import { AnimatedNumber, Reveal, Touchable } from '../../shared';
@@ -66,9 +68,29 @@ function Flame({ size = 46 }: { size?: number }) {
   const w = size * FLAME_RATIO;
   const h = size;
 
+  // Burns only while this screen is the one being looked at.
+  //
+  // The loop is infinite and Home stays mounted behind the other tabs, so
+  // without this the flame kept the UI thread and the display busy for a screen
+  // nobody was on.
+  //
+  // Focus is mirrored into state and the animation driven from a plain effect,
+  // rather than started inside useFocusEffect directly: that hook needs a
+  // useCallback, and listing the shared value among its dependencies counts as
+  // passing it to a hook, which the compiler forbids modifying afterwards.
+  const [focused, setFocused] = useState(true);
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true);
+      return () => setFocused(false);
+    }, [])
+  );
+
   useEffect(() => {
+    if (!focused) return;
     t.value = withRepeat(withTiming(1, { duration: CYCLE_MS, easing: Easing.linear }), -1, false);
-  }, [t]);
+    return () => cancelAnimation(t);
+  }, [focused, t]);
 
   /** Scale and lean about the bottom edge: drop the origin, transform, restore. */
   const fromBase = (scaleY: number, scaleX: number, deg: number) => {

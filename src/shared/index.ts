@@ -1,6 +1,7 @@
 export { Button } from './Button';
 export { GlassCard } from './GlassCard';
 export { Input } from './Input';
+export { NumericField } from './NumericField';
 export { Touchable } from './Pressable';
 export type { TouchableProps, PressHaptic } from './Pressable';
 export { AnimatedNumber } from './AnimatedNumber';

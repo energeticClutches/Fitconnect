@@ -83,9 +83,23 @@ export default function HistoryDetailScreen() {
         
         {details.exercises?.map((exercise: any) => (
           <GlassCard key={exercise.workout_exercise_id} style={styles.exerciseCard}>
-            <View style={styles.exerciseHeader}>
+            {/* The exercise name is the way into its progression chart. A logged
+                session is the moment the user is most likely to wonder how this
+                lift is trending, so the entry point belongs here. */}
+            <Touchable
+              haptic="selection"
+              onPress={() =>
+                router.push({
+                  pathname: '/exercise/[id]',
+                  params: { id: String(exercise.exercise_id) },
+                })
+              }
+              style={styles.exerciseHeader}
+              accessibilityLabel={`View progress for ${exercise.name}`}
+            >
               <Text style={styles.exerciseName}>{exercise.name}</Text>
-            </View>
+              <MaterialIcons name="show-chart" size={18} color={Colors.primary} />
+            </Touchable>
 
             {/* Sets Header */}
             <View style={styles.setHeaderRow}>
@@ -98,8 +112,12 @@ export default function HistoryDetailScreen() {
             {/* Sets List */}
             {exercise.sets?.map((set: any, idx: number) => (
               <View key={set.id} style={[styles.setRow, set.is_completed ? styles.setRowCompleted : {}]}>
+                {/* Warm-ups are marked because they are excluded from the volume
+                    figure above; without the marker that total looks wrong. */}
                 <View style={styles.setColIndex}>
-                  <Text style={styles.setText}>{idx + 1}</Text>
+                  <Text style={[styles.setText, set.is_warmup ? styles.setTextWarmup : null]}>
+                    {set.is_warmup ? 'W' : idx + 1}
+                  </Text>
                 </View>
                 <View style={styles.setColWeight}>
                   <Text style={styles.setText}>{toDisplayWeight(set.weight, user?.weightUnit)}</Text>
@@ -213,10 +231,16 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   exerciseHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     padding: Spacing.md,
     backgroundColor: Overlay.fill,
     borderBottomWidth: 1,
     borderBottomColor: Overlay.fill,
+  },
+  setTextWarmup: {
+    color: Colors.warning,
   },
   exerciseName: {
     ...Typography.titleMd,

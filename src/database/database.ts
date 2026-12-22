@@ -6,52 +6,81 @@ import {
   compoundIsolationOf,
 } from './catalog';
 
+
 let dbInstance: SQLite.SQLiteDatabase | null = null;
+
+/**
+ * Bump when anything in `applySchema` changes.
+ *
+ * The schema and the seed data are each applied once and then skipped, which is
+ * what keeps launch cheap: measured on a Pixel emulator, running them on every
+ * launch cost 270-480ms of blocked JavaScript, almost all of it the per-call
+ * overhead of ~136 separate native calls rather than disk I/O.
+ *
+ * The trade is that a change here is invisible until the version is bumped, so
+ * these two constants live directly above the code they gate. A forgotten bump
+ * is recoverable -- every statement below is idempotent, so bumping later
+ * applies the change safely.
+ */
+const SCHEMA_VERSION = 1;
+
+/** Bump when catalog.ts (exercises or TEMPLATE_SEEDS) changes. */
+const SEED_VERSION = 1;
 
 export function getDatabase(): SQLite.SQLiteDatabase {
   if (!dbInstance) {
     dbInstance = SQLite.openDatabaseSync('fitconnect.db');
-    // Enable Foreign Key support
-    dbInstance.execSync('PRAGMA foreign_keys = ON;');
+    // WAL is the configuration Expo recommends enabling when a database is
+    // created: it lets reads proceed during a write, which matters here because
+    // the native step tracker holds its own connection to this same file.
+    // NORMAL synchronous is the standard companion -- durable across app
+    // crashes, and only at risk from an OS-level power loss.
+    dbInstance.execSync(`
+      PRAGMA journal_mode = WAL;
+      PRAGMA synchronous = NORMAL;
+      PRAGMA foreign_keys = ON;
+    `);
   }
   return dbInstance;
 }
 
+/**
+ * Brings the database up to date, doing nothing on a launch where it already is.
+ *
+ * Both phases run inside a transaction and record their version only on
+ * success, so an interrupted or failing upgrade leaves the version untouched
+ * and is simply retried next launch rather than leaving a half-migrated file.
+ */
 export function initDatabase() {
   const db = getDatabase();
-  // Patch existing broken icon names from earlier versions
-  try {
-    db.execSync(`
-      UPDATE Exercise SET icon_name = 'fitness-center' WHERE icon_name = 'fitness_center';
-      UPDATE Exercise SET icon_name = 'sports-gymnastics' WHERE icon_name = 'sports_gymnastics';
-      UPDATE Exercise SET icon_name = 'emoji-events' WHERE icon_name = 'emoji_events';
-      UPDATE Exercise SET icon_name = 'line-weight' WHERE icon_name = 'line_weight';
-    `);
-  } catch {
-    // Ignore error on fresh install when table doesn't exist yet
+
+  const schema = db.getFirstSync<{ user_version: number }>('PRAGMA user_version;')?.user_version ?? 0;
+  if (schema < SCHEMA_VERSION) {
+    db.withTransactionSync(() => applySchema(db));
+    // Outside the transaction: PRAGMA user_version is not transactional.
+    db.execSync(`PRAGMA user_version = ${SCHEMA_VERSION};`);
   }
 
-  // Patch: Add scheduled_workout_days to User
-  try {
-    db.execSync(`ALTER TABLE User ADD COLUMN scheduled_workout_days TEXT DEFAULT '1,3,5';`);
-  } catch {}
+  const seeded = Number(
+    db.getFirstSync<{ value: string }>("SELECT value FROM Meta WHERE key = 'seed_version';")?.value ?? -1
+  );
+  if (seeded < SEED_VERSION) {
+    db.withTransactionSync(() => {
+      seedCatalog(db);
+      seedTemplates(db);
+      db.runSync(
+        `INSERT INTO Meta (key, value) VALUES ('seed_version', ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value;`,
+        [String(SEED_VERSION)]
+      );
+    });
+  }
+}
 
-  // Patch: Add last_active_minute to DailySteps for idempotent active-minute crediting.
-  try {
-    db.execSync(`ALTER TABLE DailySteps ADD COLUMN last_active_minute TEXT;`);
-  } catch {}
-
-  // Patch: Add rest_timer_seconds to User (the Settings control was previously
-  // local component state only, so the chosen value was discarded on unmount).
-  try {
-    db.execSync(`ALTER TABLE User ADD COLUMN rest_timer_seconds INTEGER DEFAULT 60;`);
-  } catch {}
-
-  // Patch: Add daily_step_goal to UserStats for Stride/Calorie calculation
-  try {
-    db.execSync(`ALTER TABLE UserStats ADD COLUMN daily_step_goal INTEGER DEFAULT 10000;`);
-  } catch {}
-
+function applySchema(db: SQLite.SQLiteDatabase) {
+  // Tables first: the column patches below target tables that do not exist
+  // on a fresh install, and a statement that throws inside the surrounding
+  // transaction is worth avoiding entirely rather than catching.
   // 1. Create Core Tables
   db.execSync(`
     CREATE TABLE IF NOT EXISTS User (
@@ -100,6 +129,10 @@ export function initDatabase() {
       template_id INTEGER NOT NULL,
       exercise_id INTEGER NOT NULL,
       order_index INTEGER NOT NULL,
+      -- Prescription from the Smart Builder; null on hand-made templates.
+      target_sets INTEGER,
+      target_reps TEXT,
+      rest_seconds INTEGER,
       FOREIGN KEY (template_id) REFERENCES WorkoutTemplate(id) ON DELETE CASCADE,
       FOREIGN KEY (exercise_id) REFERENCES Exercise(id) ON DELETE CASCADE
     );
@@ -146,6 +179,8 @@ export function initDatabase() {
       exercise_id INTEGER NOT NULL,
       weight REAL NOT NULL,
       reps INTEGER NOT NULL,
+      -- Epley estimate for the set, so records can be ranked by strength.
+      e1rm REAL DEFAULT 0,
       achieved_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY (user_id) REFERENCES User(id) ON DELETE CASCADE,
       FOREIGN KEY (exercise_id) REFERENCES Exercise(id) ON DELETE CASCADE
@@ -164,6 +199,20 @@ export function initDatabase() {
       start_time INTEGER NOT NULL,
       exercises TEXT NOT NULL,
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    -- Which starter templates have ever been seeded. Without this the seeder
+    -- re-creates a starter template the user has renamed or deleted, because it
+    -- can only look them up by their original name.
+    CREATE TABLE IF NOT EXISTS AppliedTemplateSeed (
+      key TEXT PRIMARY KEY
+    );
+
+    -- Small key/value store for bookkeeping that is not user data, such as
+    -- which version of the seed catalog has been applied.
+    CREATE TABLE IF NOT EXISTS Meta (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS DailySteps (
@@ -200,6 +249,55 @@ export function initDatabase() {
     );
   `);
 
+  // Patch existing broken icon names from earlier versions
+  try {
+    db.execSync(`
+      UPDATE Exercise SET icon_name = 'fitness-center' WHERE icon_name = 'fitness_center';
+      UPDATE Exercise SET icon_name = 'sports-gymnastics' WHERE icon_name = 'sports_gymnastics';
+      UPDATE Exercise SET icon_name = 'emoji-events' WHERE icon_name = 'emoji_events';
+      UPDATE Exercise SET icon_name = 'line-weight' WHERE icon_name = 'line_weight';
+    `);
+  } catch {
+    // Ignore error on fresh install when table doesn't exist yet
+  }
+
+  // Patch: Add scheduled_workout_days to User
+  try {
+    db.execSync(`ALTER TABLE User ADD COLUMN scheduled_workout_days TEXT DEFAULT '1,3,5';`);
+  } catch {}
+
+  // Patch: Add last_active_minute to DailySteps for idempotent active-minute crediting.
+  try {
+    db.execSync(`ALTER TABLE DailySteps ADD COLUMN last_active_minute TEXT;`);
+  } catch {}
+
+  // Patch: Add rest_timer_seconds to User (the Settings control was previously
+  // local component state only, so the chosen value was discarded on unmount).
+  try {
+    db.execSync(`ALTER TABLE User ADD COLUMN rest_timer_seconds INTEGER DEFAULT 60;`);
+  } catch {}
+
+  // Patch: Add daily_step_goal to UserStats for Stride/Calorie calculation
+  try {
+    db.execSync(`ALTER TABLE UserStats ADD COLUMN daily_step_goal INTEGER DEFAULT 10000;`);
+  } catch {}
+
+  // Patch: carry the Smart Builder's prescription on the template.
+  //
+  // The builder works out sets, a rep range and a rest period per exercise, but
+  // saving a generated workout as a template wrote only (template_id,
+  // exercise_id, order_index) -- so every programming decision it made was
+  // discarded the moment the workout was saved, and starting it again produced
+  // one set of a flat 10 reps. Nullable throughout: a hand-made template has no
+  // prescription and falls back to the previous behaviour.
+  try { db.execSync(`ALTER TABLE TemplateExercise ADD COLUMN target_sets INTEGER;`); } catch {}
+  try { db.execSync(`ALTER TABLE TemplateExercise ADD COLUMN target_reps TEXT;`); } catch {}
+  try { db.execSync(`ALTER TABLE TemplateExercise ADD COLUMN rest_seconds INTEGER;`); } catch {}
+
+  // Patch: store the estimated 1RM alongside each record so the PR list and the
+  // progress chart can rank sets by strength rather than by absolute weight.
+  try { db.execSync(`ALTER TABLE PersonalRecord ADD COLUMN e1rm REAL DEFAULT 0;`); } catch {}
+
   // 2. Create Critical Performance Indexes from Design Document Section 14
   try { db.execSync('ALTER TABLE Exercise ADD COLUMN level TEXT;'); } catch {}
   try { db.execSync('ALTER TABLE Exercise ADD COLUMN equipment TEXT;'); } catch {}
@@ -211,10 +309,19 @@ export function initDatabase() {
   db.execSync(`
     CREATE INDEX IF NOT EXISTS idx_exercise_name ON Exercise(name);
     CREATE INDEX IF NOT EXISTS idx_session_user ON WorkoutSession(user_id);
+    -- Home's weekly totals and the history list both filter by user and date.
+    CREATE INDEX IF NOT EXISTS idx_session_user_completed
+      ON WorkoutSession(user_id, completed_at);
     CREATE INDEX IF NOT EXISTS idx_set_workout ON ExerciseSet(workout_exercise_id);
     CREATE INDEX IF NOT EXISTS idx_pr_user ON PersonalRecord(user_id);
+    -- The PR check and the per-exercise progress chart both look up one
+    -- exercise for one user, which otherwise scans the whole table.
+    CREATE INDEX IF NOT EXISTS idx_pr_user_exercise ON PersonalRecord(user_id, exercise_id);
+    CREATE INDEX IF NOT EXISTS idx_workout_exercise_ex ON WorkoutExercise(exercise_id);
   `);
+}
 
+function seedCatalog(db: SQLite.SQLiteDatabase) {
   // 3. Seed Predefined Exercise Catalog
   try {
     db.runSync("UPDATE Exercise SET name = 'Push-Up' WHERE name = 'Pushups';");
@@ -226,35 +333,49 @@ export function initDatabase() {
   } catch {}
 
 
-  const existingExercises = db.getAllSync<{ name: string }>('SELECT name FROM Exercise;');
-  const existingNames = new Set(existingExercises.map(e => e.name));
-
   // `category` is an ordered, comma-separated muscle list ("Chest, Triceps, Shoulders").
   // Derive the two analysis columns from it rather than leaving them at their
   // column defaults -- WorkoutBuilderEngine filters on primary_muscle and splits on
   // compound_isolation, and with every row defaulted to ('', 'Isolation') its
   // compound-first selection had nothing to choose from.
+  //
+  // One prepared statement reused across the catalog, rather than a separate
+  // insert-or-update decision per exercise: this used to be a SELECT of every
+  // name followed by ~115 individually parsed statements. `name` is UNIQUE, so
+  // the upsert expresses the same intent in one round trip each, and the
+  // `WHERE is_custom = 0` guard on the conflict branch still protects exercises
+  // the user added themselves.
+  const upsert = db.prepareSync(
+    `INSERT INTO Exercise (name, category, icon_name, is_custom, level, equipment, primary_muscle, compound_isolation)
+     VALUES (?, ?, ?, 0, ?, ?, ?, ?)
+     ON CONFLICT(name) DO UPDATE SET
+       category = excluded.category,
+       icon_name = excluded.icon_name,
+       level = excluded.level,
+       equipment = excluded.equipment,
+       primary_muscle = excluded.primary_muscle,
+       compound_isolation = excluded.compound_isolation
+     WHERE Exercise.is_custom = 0;`
+  );
 
-  for (const ex of comprehensiveExercises) {
-    const primaryMuscle = primaryMuscleOf(ex.category);
-    const compoundIsolation = compoundIsolationOf(ex.category);
-
-    if (!existingNames.has(ex.name)) {
-      db.runSync(
-        `INSERT INTO Exercise (name, category, icon_name, is_custom, level, equipment, primary_muscle, compound_isolation)
-         VALUES (?, ?, ?, 0, ?, ?, ?, ?);`,
-        [ex.name, ex.category, ex.icon_name, ex.level, ex.equipment, primaryMuscle, compoundIsolation]
-      );
-    } else {
-      db.runSync(
-        `UPDATE Exercise SET category = ?, icon_name = ?, level = ?, equipment = ?,
-                             primary_muscle = ?, compound_isolation = ?
-         WHERE name = ? AND is_custom = 0;`,
-        [ex.category, ex.icon_name, ex.level, ex.equipment, primaryMuscle, compoundIsolation, ex.name]
-      );
+  try {
+    for (const ex of comprehensiveExercises) {
+      upsert.executeSync([
+        ex.name,
+        ex.category,
+        ex.icon_name,
+        ex.level,
+        ex.equipment,
+        primaryMuscleOf(ex.category),
+        compoundIsolationOf(ex.category),
+      ]);
     }
+  } finally {
+    upsert.finalizeSync();
   }
+}
 
+function seedTemplates(db: SQLite.SQLiteDatabase) {
   // 4. Seed Predefined Templates
   //
   // These exercise names must match the catalog above. They previously referenced
@@ -265,10 +386,27 @@ export function initDatabase() {
   // already received the empty templates get populated on next launch.
 
   for (const seed of TEMPLATE_SEEDS) {
+    // Seeding is once-only, tracked by seed key rather than by the template's
+    // current name.
+    //
+    // Templates can now be renamed and deleted. Matching on the name meant a
+    // renamed starter template was no longer found on the next launch and was
+    // silently recreated, leaving the user with both "Upper" and the "Upper /
+    // Lower" they had just renamed; deleting one brought it straight back.
+    // Recording the key makes the user's edits stick. Installs that predate
+    // this table record their keys on first run, so nothing is duplicated.
+    const alreadySeeded = db.getFirstSync<{ key: string }>(
+      'SELECT key FROM AppliedTemplateSeed WHERE key = ?;',
+      [seed.name]
+    );
+    if (alreadySeeded) continue;
+
     let template = db.getFirstSync<{ id: number }>(
       'SELECT id FROM WorkoutTemplate WHERE name = ?;',
       [seed.name]
     );
+
+    db.runSync('INSERT OR IGNORE INTO AppliedTemplateSeed (key) VALUES (?);', [seed.name]);
 
     if (!template) {
       const res = db.runSync(

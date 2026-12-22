@@ -38,7 +38,8 @@
       ],
       "./modules/fitconnect-step-tracker/app.plugin.js",
       "expo-image",
-      "expo-sqlite"
+      "expo-sqlite",
+      "expo-notifications"
     ],
     "experiments": {
       "typedRoutes": true,

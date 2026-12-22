@@ -51,13 +51,19 @@ export const WorkoutQualityDashboard = () => {
   // getAdvancedCalendarData issues three synchronous SQLite queries and rebuilds the
   // grid. Calling it straight from the render body re-ran all of that on every
   // unrelated re-render -- opening the range sheet, tapping a day, closing the modal.
-  // Memoise on the visible window, and bump refreshKey on focus so a workout finished
-  // elsewhere still shows up.
-  const [refreshKey, setRefreshKey] = useState(0);
+  //
+  // Memoise on the visible window, and invalidate on a token that only moves when
+  // the database has actually changed. This used to be a counter bumped on every
+  // focus, which re-ran both queries every time the tab was returned to -- and,
+  // because the bump lands after the first render, twice on the way in.
+  const getDataToken = useStore(s => s.getDataToken);
+  const [dataToken, setDataToken] = useState(() => getDataToken());
   useFocusEffect(
     useCallback(() => {
-      setRefreshKey(k => k + 1);
-    }, [])
+      // Setting the same value is a no-op in React, so an unchanged database
+      // costs one scalar read and no re-render.
+      setDataToken(getDataToken());
+    }, [getDataToken])
   );
 
   const data = useMemo(
@@ -66,12 +72,12 @@ export const WorkoutQualityDashboard = () => {
     // Compiler, which cached the previous result and left the calendar showing the
     // old rest/missed days until the app was restarted.
     () => getAdvancedCalendarData(startStr, endStr, scheduledWorkoutDays),
-    // refreshKey and userId are deliberate cache-busters rather than values the body
+    // dataToken and userId are deliberate cache-busters rather than values the body
     // reads. The call hits SQLite, so finishing a workout must invalidate the memo
-    // even though the date range is unchanged; refreshKey is bumped on focus and
+    // even though the date range is unchanged; dataToken moves on any write and
     // userId on profile switch. Dropping them restores the stale-calendar bug above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [getAdvancedCalendarData, startStr, endStr, refreshKey, scheduledWorkoutDays, userId]
+    [getAdvancedCalendarData, startStr, endStr, dataToken, scheduledWorkoutDays, userId]
   );
 
   const getStreakData = useStore(s => s.getStreakData);
@@ -79,9 +85,9 @@ export const WorkoutQualityDashboard = () => {
     () => getStreakData(scheduledWorkoutDays),
     // Same deliberate cache-busters as the stats memo above: the call reads
     // SQLite, so finishing a workout must invalidate it even though no argument
-    // changed. refreshKey is bumped on focus, userId on profile switch.
+    // changed. dataToken moves on any write, userId on profile switch.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [getStreakData, scheduledWorkoutDays, refreshKey, userId]
+    [getStreakData, scheduledWorkoutDays, dataToken, userId]
   );
 
   if (!data) return null;

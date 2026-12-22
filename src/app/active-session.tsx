@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Haptics from 'expo-haptics';
-import { ConfirmSheet, EmptyState, RestProgressBar, Touchable } from '../shared';
-import { StyleSheet, Text, View, ScrollView, TextInput, Modal, FlatList, KeyboardAvoidingView, Platform } from 'react-native';
+import { ConfirmSheet, EmptyState, NumericField, RestProgressBar, Toast, Touchable } from '../shared';
+import { cancelRestEnd, scheduleRestEnd } from '../core/restNotifications';
+import { StyleSheet, Text, View, ScrollView, TextInput, Modal, FlatList, Keyboard, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useStore } from '../core/store';
+import type { ExerciseSetState } from '../core/store';
 import { toDisplayWeight } from '../utils/unitConversion';
 import { Colors, Rounded, Typography, Spacing, Overlay } from '../constants/theme';
 import { GlassCard } from '../shared/GlassCard';
@@ -16,6 +18,10 @@ export default function ActiveSession() {
   const router = useRouter();
   // Which exercise the user has asked to remove, pending confirmation.
   const [pendingRemoval, setPendingRemoval] = useState<{ exIdx: number; name: string } | null>(null);
+  // The most recently deleted set, held only long enough to offer an undo.
+  const [deletedSet, setDeletedSet] = useState<
+    { exIdx: number; setIdx: number; set: ExerciseSetState } | null
+  >(null);
   const activeSession = useStore(state => state.activeSession);
   const user = useStore(state => state.user);
   const weightUnit = user?.weightUnit || 'kgs';
@@ -24,12 +30,26 @@ export default function ActiveSession() {
   const removeExerciseFromSession = useStore(state => state.removeExerciseFromSession);
   const addSetToExercise = useStore(state => state.addSetToExercise);
   const removeSetFromExercise = useStore(state => state.removeSetFromExercise);
+  const restoreSet = useStore(state => state.restoreSet);
   const updateSet = useStore(state => state.updateSet);
   const cancelWorkout = useStore(state => state.cancelWorkout);
   const finishWorkout = useStore(state => state.finishWorkout);
   const getExercises = useStore(state => state.getExercises);
   const getLastPerformance = useStore(state => state.getLastPerformance);
   const restDuration = useStore(state => state.restTimerSeconds);
+
+  // The floating Add Exercise button rides up with the keyboard and lands on
+  // top of the lower set rows, so a tap meant for a weight or reps field hit
+  // the button instead. It is hidden while a field is being edited.
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+  useEffect(() => {
+    const shown = Keyboard.addListener('keyboardDidShow', () => setKeyboardVisible(true));
+    const hidden = Keyboard.addListener('keyboardDidHide', () => setKeyboardVisible(false));
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, []);
 
   // Selector Modal state
   const [exerciseSelectorVisible, setExerciseSelectorVisible] = useState(false);
@@ -52,19 +72,49 @@ export default function ActiveSession() {
   const [activeRestSet, setActiveRestSet] = useState<{exIdx: number, setIdx: number} | null>(null);
   const isResting = restDeadline !== null;
 
+  // Mirrors restDeadline for reads from async callbacks, which would otherwise
+  // close over the value as it was when the callback was created.
+  const restDeadlineRef = useRef<number | null>(null);
+  useEffect(() => {
+    restDeadlineRef.current = restDeadline;
+  }, [restDeadline]);
+
+  // Identifier of the scheduled end-of-rest notification, so it can be pulled
+  // back if rest ends early. A ref rather than state: nothing renders from it,
+  // and it must be readable from cleanup without re-running an effect.
+  const restNotificationId = useRef<string | null>(null);
+
+  const cancelRestNotification = useCallback(() => {
+    const id = restNotificationId.current;
+    restNotificationId.current = null;
+    void cancelRestEnd(id);
+  }, []);
+
   const stopResting = useCallback(() => {
+    cancelRestNotification();
     setRestDeadline(null);
     setRestTimeLeft(0);
     setActiveRestSet(null);
-  }, []);
+  }, [cancelRestNotification]);
 
   // useCallback keeps the Date.now() read out of the render path.
-  const startResting = useCallback((exIdx: number, setIdx: number) => {
-    setRestTotal(restDuration);
-    setRestDeadline(Date.now() + restDuration * 1000);
-    setRestTimeLeft(restDuration);
+  const startResting = useCallback((exIdx: number, setIdx: number, seconds: number) => {
+    setRestTotal(seconds);
+    setRestDeadline(Date.now() + seconds * 1000);
+    setRestTimeLeft(seconds);
     setActiveRestSet({ exIdx, setIdx });
-  }, [restDuration]);
+
+    // Scheduling is asynchronous (it may prompt for permission the first time),
+    // so the rest period is already running by the time this resolves. If the
+    // user skipped in the meantime, cancel immediately rather than letting a
+    // stale alert fire.
+    cancelRestNotification();
+    void scheduleRestEnd(seconds).then(id => {
+      if (id === null) return;
+      if (restDeadlineRef.current === null) void cancelRestEnd(id);
+      else restNotificationId.current = id;
+    });
+  }, [cancelRestNotification]);
 
   useEffect(() => {
     if (restDeadline === null) return;
@@ -73,6 +123,9 @@ export default function ActiveSession() {
       const remaining = Math.max(0, Math.ceil((restDeadline - Date.now()) / 1000));
       setRestTimeLeft(remaining);
       if (remaining === 0) {
+        // The notification has already fired by now; dropping the id stops the
+        // next Skip from trying to cancel something that no longer exists.
+        restNotificationId.current = null;
         setRestDeadline(null);
         setActiveRestSet(null);
         try {
@@ -93,6 +146,10 @@ export default function ActiveSession() {
   // finishWorkout() re-ran this effect and bounced the user to Home instead.
   const isLeavingIntentionally = useRef(false);
 
+  // Leaving the screen with rest still running would otherwise let the alert
+  // arrive for a workout the user has already walked away from.
+  useEffect(() => cancelRestNotification, [cancelRestNotification]);
+
   useEffect(() => {
     if (!activeSession && !isLeavingIntentionally.current) {
       router.replace('/(tabs)/home');
@@ -104,17 +161,63 @@ export default function ActiveSession() {
     setExerciseSelectorVisible(true);
   }, [getExercises]);
 
-  // Real "last time you did this" summaries, keyed by exercise id.
+  // The user's previous session for each exercise, set by set.
+  //
+  // Each set is kept with the weight it was actually performed at. The summary
+  // used to pair the session's heaviest weight with every set's reps, so a
+  // session of 70x12 and 100x5 was reported as "100 kg x 12, 5" -- a lift that
+  // never happened. The per-set shape also feeds the ghosted placeholders below,
+  // which are the point: a set row showing what you did last time turns logging
+  // from typing into confirming.
+  //
+  // Keyed on which exercises are present, not on the exercises themselves:
+  // every keystroke produces a new `exercises` array, so depending on that ran
+  // one SQLite query per exercise for each character typed. What the user did
+  // last session cannot change while this one is open, so the only thing worth
+  // reacting to is an exercise being added or removed.
+  const exerciseIdKey = (activeSession?.exercises ?? []).map(e => e.exerciseId).join(',');
+
   const lastPerformances = useMemo(() => {
-    const map: Record<number, string> = {};
-    activeSession?.exercises.forEach(ex => {
-      const last = getLastPerformance(ex.exerciseId);
-      if (!last) return;
-      const displayWeight = toDisplayWeight(last.weight, weightUnit);
-      map[ex.exerciseId] = `Last: ${displayWeight} ${weightUnit} x ${last.reps.join(', ')}`;
-    });
+    const map: Record<number, { sets: { weight: number; reps: number }[]; summary: string }> = {};
+    for (const id of exerciseIdKey ? exerciseIdKey.split(',').map(Number) : []) {
+      if (map[id]) continue;
+      const last = getLastPerformance(id);
+      if (!last) continue;
+
+      const sets = last.sets.map(s => ({
+        weight: toDisplayWeight(s.weight, weightUnit),
+        reps: s.reps,
+      }));
+
+      map[id] = {
+        sets,
+        summary: `Last: ${sets.map(s => `${s.weight} x ${s.reps}`).join(', ')}`,
+      };
+    }
     return map;
-  }, [activeSession?.exercises, weightUnit, getLastPerformance]);
+  }, [exerciseIdKey, weightUnit, getLastPerformance]);
+
+  /**
+   * Deletes a set, offering it back.
+   *
+   * A long-press wiping logged work with no confirmation and no affordance is
+   * the kind of thing you only discover by losing a set. A confirmation on every
+   * deletion would be heavy-handed for an action people do repeatedly, so this
+   * takes the other standard route: delete immediately, then offer an undo.
+   */
+  const handleDeleteSet = useCallback(
+    (exIdx: number, setIdx: number, removed: ExerciseSetState) => {
+      if (activeRestSet?.exIdx === exIdx && activeRestSet?.setIdx === setIdx) stopResting();
+      removeSetFromExercise(exIdx, setIdx);
+      setDeletedSet({ exIdx, setIdx, set: { ...removed } });
+    },
+    [activeRestSet, removeSetFromExercise, stopResting],
+  );
+
+  /** What the user did for this set position last time, if anything. */
+  const ghostFor = (exerciseId: number, setIdx: number) =>
+    lastPerformances[exerciseId]?.sets[setIdx];
+
 
   const formatTimer = (totalSecs: number) => {
     const hrs = Math.floor(totalSecs / 3600);
@@ -209,7 +312,15 @@ export default function ActiveSession() {
                   {lastPerformances[ex.exerciseId] && (
                     <View style={styles.historyRow}>
                       <MaterialIcons name="history" size={12} color={Colors.textTertiary} />
-                      <Text style={styles.historyText}>{lastPerformances[ex.exerciseId]}</Text>
+                      <Text style={styles.historyText} numberOfLines={1}>
+                        {lastPerformances[ex.exerciseId].summary}
+                      </Text>
+                    </View>
+                  )}
+                  {ex.targetReps && (
+                    <View style={styles.historyRow}>
+                      <MaterialIcons name="flag" size={12} color={Colors.textTertiary} />
+                      <Text style={styles.historyText}>Target: {ex.targetReps} reps</Text>
                     </View>
                   )}
                 </View>
@@ -260,33 +371,28 @@ export default function ActiveSession() {
                       </Text>
                     </Touchable>
 
-                    {/* Weight Input */}
+                    {/* Weight Input. Ghosted with what the user lifted for this
+                        same set last time, so an untouched row still tells them
+                        the number they are trying to match. */}
                     <View style={styles.inputWrapper}>
-                      <TextInput
+                      <NumericField
+                        decimal
+                        value={set.weight}
+                        onCommit={(val) => updateSet(exIdx, setIdx, { weight: val })}
+                        placeholder={ghostFor(ex.exerciseId, setIdx)?.weight?.toString()}
                         style={styles.setInput}
-                        value={set.weight.toString()}
-                        onChangeText={(txt) => {
-                          const val = parseFloat(txt) || 0;
-                          updateSet(exIdx, setIdx, { weight: val });
-                        }}
-                        keyboardType="numeric"
-                        placeholder="0"
-                        keyboardAppearance="dark"
+                        accessibilityLabel={`Weight for set ${setIdx + 1} of ${ex.name}`}
                       />
                     </View>
 
                     {/* Reps Input */}
                     <View style={styles.inputWrapper}>
-                      <TextInput
+                      <NumericField
+                        value={set.reps}
+                        onCommit={(val) => updateSet(exIdx, setIdx, { reps: val })}
+                        placeholder={ghostFor(ex.exerciseId, setIdx)?.reps?.toString()}
                         style={styles.setInput}
-                        value={set.reps.toString()}
-                        onChangeText={(txt) => {
-                          const val = parseInt(txt) || 0;
-                          updateSet(exIdx, setIdx, { reps: val });
-                        }}
-                        keyboardType="numeric"
-                        placeholder="0"
-                        keyboardAppearance="dark"
+                        accessibilityLabel={`Reps for set ${setIdx + 1} of ${ex.name}`}
                       />
                     </View>
 
@@ -294,12 +400,32 @@ export default function ActiveSession() {
                     <View style={styles.setActionRow}>
                       <Touchable 
                         haptic="success"
-                        onLongPress={() => removeSetFromExercise(exIdx, setIdx)}
+                        onLongPress={() => handleDeleteSet(exIdx, setIdx, set)}
                         onPress={() => {
                           const newCompletedStatus = !set.isCompleted;
-                          updateSet(exIdx, setIdx, { isCompleted: newCompletedStatus });
+
+                          // Ticking an untouched row logs what the ghost is
+                          // showing. That is the whole bargain of leaving rows
+                          // empty: the previous session is visible rather than
+                          // pre-typed, and confirming it costs one tap. Without
+                          // this, a tap on an empty row would log a set of zero.
+                          const ghost = ghostFor(ex.exerciseId, setIdx);
+                          const filled = newCompletedStatus && ghost
+                            ? {
+                                weight: set.weight || ghost.weight,
+                                reps: set.reps || ghost.reps,
+                              }
+                            : {};
+
+                          updateSet(exIdx, setIdx, {
+                            ...filled,
+                            isCompleted: newCompletedStatus,
+                          });
                           if (newCompletedStatus) {
-                            startResting(exIdx, setIdx);
+                            // A warm-up needs no full rest period, and the
+                            // exercise's own prescription beats the global
+                            // default when the Smart Builder supplied one.
+                            startResting(exIdx, setIdx, ex.restSeconds || restDuration);
                           } else if (activeRestSet?.exIdx === exIdx && activeRestSet?.setIdx === setIdx) {
                             stopResting();
                           }
@@ -323,11 +449,19 @@ export default function ActiveSession() {
                           <Text style={styles.restTimerTime}>{formatTimer(restTimeLeft)}</Text>
                         </View>
                         <View style={styles.restTimerRight}>
-                          <Touchable 
+                          <Touchable
                             style={styles.restAddBtn}
                             onPress={() => {
                               setRestDeadline((prev: number | null) => (prev === null ? null : prev + 30000));
                               setRestTotal(prev => prev + 30);
+                              // Re-scheduled against the new deadline, or the
+                              // alert would still arrive at the original time.
+                              cancelRestNotification();
+                              void scheduleRestEnd(restTimeLeft + 30).then(id => {
+                                if (id === null) return;
+                                if (restDeadlineRef.current === null) void cancelRestEnd(id);
+                                else restNotificationId.current = id;
+                              });
                             }}
                           >
                             <Text style={styles.restAddBtnText}>+ 30s</Text>
@@ -361,13 +495,15 @@ export default function ActiveSession() {
         </ScrollView>
 
         {/* Floating Add Exercise Button */}
-        <Touchable 
-          style={styles.fabBtn} 
-          onPress={openExerciseSelector}
-        >
-          <MaterialIcons name="add" size={20} color={Colors.background} />
-          <Text style={styles.fabText}>Add Exercise</Text>
-        </Touchable>
+        {!keyboardVisible && (
+          <Touchable 
+            style={styles.fabBtn} 
+            onPress={openExerciseSelector}
+          >
+            <MaterialIcons name="add" size={20} color={Colors.background} />
+            <Text style={styles.fabText}>Add Exercise</Text>
+          </Touchable>
+        )}
 
 
 
@@ -530,6 +666,20 @@ export default function ActiveSession() {
           },
           { label: 'Keep it', variant: 'secondary', onPress: () => setPendingRemoval(null) },
         ]}
+      />
+
+      <Toast
+        visible={deletedSet !== null}
+        message="Set deleted"
+        icon="delete-outline"
+        onHide={() => setDeletedSet(null)}
+        duration={4000}
+        action={{
+          label: 'Undo',
+          onPress: () => {
+            if (deletedSet) restoreSet(deletedSet.exIdx, deletedSet.setIdx, deletedSet.set);
+          },
+        }}
       />
     </SafeAreaView>
   );

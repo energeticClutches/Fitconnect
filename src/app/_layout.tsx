@@ -6,6 +6,7 @@ import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useFonts, Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, Inter_900Black } from '@expo-google-fonts/inter';
 import * as SplashScreen from 'expo-splash-screen';
+import { configureRestNotifications } from '../core/restNotifications';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -25,6 +26,13 @@ export default function RootLayout() {
       SplashScreen.hideAsync();
     }
   }, [fontsLoaded, fontError]);
+
+  // The handler and the Android channel must exist before any rest alert can be
+  // scheduled. Permission is not requested here -- that happens when the user
+  // first starts a rest period, where the prompt has visible context.
+  useEffect(() => {
+    void configureRestNotifications();
+  }, []);
 
   if (!fontsLoaded && !fontError) {
     return null;

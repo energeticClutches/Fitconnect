@@ -1,5 +1,5 @@
-import React, { useCallback, useState } from 'react';
-import { AnimatedNumber, Reveal, Touchable, useActiveSessionGuard } from '../../shared';
+import React, { useCallback, useRef, useState } from 'react';
+import { AnimatedNumber, Reveal, Toast, Touchable, useActiveSessionGuard } from '../../shared';
 import { StyleSheet, Text, View, ScrollView, Image, Platform } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -51,15 +51,23 @@ export default function HomeDashboard() {
   const router = useRouter();
   const user = useStore(state => state.user);
   const activeSession = useStore(state => state.activeSession);
+  // A workout closed for inactivity while the app was away. See core/staleSession.ts.
+  const abandonedNotice = useStore(state => state.abandonedSessionNotice);
+  const dismissAbandonedNotice = useStore(state => state.dismissAbandonedSessionNotice);
   const { guard, sheet } = useActiveSessionGuard();
   const startWorkout = useStore(state => state.startWorkout);
   const needsStatsUpdate = useStore(state => state.needsStatsUpdate);
   // Remounts the stats form when a newer reading arrives, so its initialisers re-run.
   const latestStatsKey = useStore(state => state.latestStats?.loggedAt ?? 'new');
-  const getHistory = useStore(state => state.getHistory);
   const getPersonalRecords = useStore(state => state.getPersonalRecords);
+  const getHomeSummary = useStore(state => state.getHomeSummary);
+  const getDataToken = useStore(state => state.getDataToken);
   const getDailyStepMetrics = useStore(state => state.getDailyStepMetrics);
   
+
+  // The data token these figures were loaded at, so returning to this tab
+  // without anything having changed costs nothing.
+  const loadedToken = useRef<string | null>(null);
 
   const [historyCount, setHistoryCount] = useState(0);
   const [weeklyVolume, setWeeklyVolume] = useState('0');
@@ -76,33 +84,31 @@ export default function HomeDashboard() {
       router.replace('/auth');
       return;
     }
-    // Load local SQLite aggregates
-    const history = getHistory();
-    setHistoryCount(history.length);
-    
-    // Sum last week's volume and time
-    let volSum = 0;
-    let timeSum = 0;
-    const oneWeekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
-    history.forEach(h => {
-      if (new Date(h.completed_at).getTime() >= oneWeekAgo) {
-        volSum += h.volume;
-        timeSum += h.duration_seconds || 0;
-      }
-    });
-    
-    if (volSum > 0) {
-      const convertedVol = toDisplayWeight(volSum, user.weightUnit);
-      setWeeklyVolume(convertedVol >= 1000 ? `${(convertedVol / 1000).toFixed(1)}k` : `${convertedVol}`);
-    } else {
-      setWeeklyVolume('0');
-    }
-    setWeeklyHours((timeSum / 3600).toFixed(1));
+    // Nothing has been written since these figures were computed, so the
+    // existing ones are still correct. The token comes from SQLite's own change
+    // counters, so this cannot go stale behind a new write path.
+    const token = getDataToken();
+    if (loadedToken.current === token) return;
+    loadedToken.current = token;
+
+    const summary = getHomeSummary();
+    setHistoryCount(summary.totalSessions);
+
+    const convertedVol = toDisplayWeight(summary.weekVolumeKg, user.weightUnit);
+    setWeeklyVolume(
+      convertedVol >= 1000 ? `${(convertedVol / 1000).toFixed(1)}k` : `${convertedVol}`
+    );
+    setWeeklyHours((summary.weekSeconds / 3600).toFixed(1));
 
     // Get max PR
     const prs = getPersonalRecords();
     if (prs && prs.length > 0) {
-      const maxPr = prs.reduce((prev, current) => (prev.weight > current.weight) ? prev : current);
+      // Ranked by estimated 1RM, matching how records are judged everywhere else
+      // now. Older rows predate the column and fall back to raw weight.
+      const strengthOf = (pr: any) => pr.e1rm || pr.weight;
+      const maxPr = prs.reduce((prev, current) =>
+        strengthOf(prev) > strengthOf(current) ? prev : current
+      );
       setTopPr({ ...maxPr, weight: toDisplayWeight(maxPr.weight, user.weightUnit) });
     } else {
       setTopPr(null);
@@ -111,7 +117,7 @@ export default function HomeDashboard() {
     // Load step metrics
     const metrics = getDailyStepMetrics();
     setStepMetrics(metrics);
-    }, [user, router, getHistory, getPersonalRecords, getDailyStepMetrics])
+    }, [user, router, getHomeSummary, getDataToken, getPersonalRecords, getDailyStepMetrics])
   );
 
   const handleStartWorkout = () => {
@@ -298,6 +304,18 @@ export default function HomeDashboard() {
       </View>
 
       {sheet}
+
+      <Toast
+        visible={abandonedNotice !== null}
+        icon={abandonedNotice?.outcome === 'save' ? 'history' : 'timer-off'}
+        message={
+          abandonedNotice?.outcome === 'save'
+            ? `${abandonedNotice.name} was left open, so it was saved at your last logged set.`
+            : `${abandonedNotice?.name ?? 'Your workout'} was left open with nothing logged, so it was closed.`
+        }
+        onHide={dismissAbandonedNotice}
+        duration={6000}
+      />
     </SafeAreaView>
   );
 }

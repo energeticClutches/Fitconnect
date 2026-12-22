@@ -1,6 +1,6 @@
 import React, { useCallback, useState } from 'react';
-import { EmptyState, Reveal, Touchable, useActiveSessionGuard } from '../../shared';
-import { StyleSheet, Text, View, FlatList } from 'react-native';
+import { Button, ConfirmSheet, EmptyState, Reveal, Toast, Touchable, useActiveSessionGuard } from '../../shared';
+import { StyleSheet, Text, View, FlatList, Modal } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { MaterialIcons } from '@expo/vector-icons';
@@ -21,11 +21,26 @@ interface TemplateItem {
 export default function WorkoutTemplates() {
   const router = useRouter();
   const startWorkout = useStore(state => state.startWorkout);
+  const renameTemplate = useStore(state => state.renameTemplate);
+  const deleteTemplate = useStore(state => state.deleteTemplate);
   const { guard, sheet } = useActiveSessionGuard();
   
   const [search, setSearch] = useState('');
   const [templates, setTemplates] = useState<TemplateItem[]>([]);
   const [now, setNow] = useState(() => Date.now());
+
+  // Template management: which one the user opened the menu on, and which step
+  // of renaming or deleting they are in.
+  const [managing, setManaging] = useState<TemplateItem | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [draftName, setDraftName] = useState('');
+  const [toast, setToast] = useState<string | null>(null);
+
+  const closeRename = useCallback(() => {
+    setRenaming(false);
+    setManaging(null);
+  }, []);
 
   // Reload on focus rather than once on mount: this is a tab screen that stays
   // mounted, so templates saved from the Smart Builder or from a finished session
@@ -117,8 +132,14 @@ export default function WorkoutTemplates() {
         }
         renderItem={({ item, index }) => (
           <Reveal index={index}>
-          <Touchable 
+          <Touchable
             onPress={() => handleStartTemplate(item.name, item.id)}
+            // A template was previously create-only: there was no way to rename
+            // one or to remove a generated workout that turned out badly, so a
+            // bad save was permanent. Long-press is the standard gesture for
+            // acting on a list item without cluttering every row with a menu.
+            haptic="heavy"
+            onLongPress={() => setManaging(item)}
             style={styles.itemWrapper}
           >
             <GlassCard style={styles.templateCard}>
@@ -139,9 +160,19 @@ export default function WorkoutTemplates() {
                   <Text style={styles.templateMeta}>{getRelativeTimeString(item.last_performed_at)}</Text>
                 </View>
               </View>
-              <Touchable 
+              {/* An explicit affordance beside the long-press: a gesture nobody
+                  can see is not a feature. */}
+              <Touchable
+                style={styles.manageBtn}
+                onPress={() => setManaging(item)}
+                accessibilityLabel={`Manage ${item.name}`}
+              >
+                <MaterialIcons name="more-vert" size={20} color={Colors.textTertiary} />
+              </Touchable>
+              <Touchable
                 style={styles.ghostStartBtn}
                 onPress={() => handleStartTemplate(item.name, item.id)}
+                accessibilityLabel={`Start ${item.name}`}
               >
                 <MaterialIcons name="play-arrow" size={20} color={Colors.text} />
               </Touchable>
@@ -165,6 +196,90 @@ export default function WorkoutTemplates() {
           )
         }
       />
+
+      {/* Manage sheet: rename or delete the long-pressed template. */}
+      <ConfirmSheet
+        // Hidden while either follow-up step is open, or this sheet stays
+        // stacked in front of the confirmation and swallows the taps meant
+        // for it.
+        visible={managing !== null && !renaming && !confirmingDelete}
+        onDismiss={() => setManaging(null)}
+        icon="tune"
+        title={managing?.name ?? 'Template'}
+        message="Rename this template, or remove it from your list."
+        actions={[
+          {
+            label: 'Rename',
+            variant: 'primary',
+            onPress: () => {
+              setDraftName(managing?.name ?? '');
+              setRenaming(true);
+            },
+          },
+          { label: 'Delete', variant: 'danger', onPress: () => setConfirmingDelete(true) },
+          { label: 'Cancel', variant: 'secondary', onPress: () => setManaging(null) },
+        ]}
+      />
+
+      <ConfirmSheet
+        visible={confirmingDelete}
+        onDismiss={() => setConfirmingDelete(false)}
+        icon="delete-outline"
+        title={`Delete ${managing?.name ?? 'template'}?`}
+        // Worth stating plainly: the sessions are the user's actual training
+        // record, and WorkoutSession.template_id is ON DELETE SET NULL.
+        message="The template is removed from this list. Workouts you have already completed from it are kept in your history."
+        actions={[
+          {
+            label: 'Delete',
+            variant: 'danger',
+            onPress: () => {
+              if (managing) {
+                deleteTemplate(managing.id);
+                setTemplates(prev => prev.filter(t => t.id !== managing.id));
+                setToast(`${managing.name} deleted`);
+              }
+              setConfirmingDelete(false);
+              setManaging(null);
+            },
+          },
+          { label: 'Keep it', variant: 'secondary', onPress: () => setConfirmingDelete(false) },
+        ]}
+      />
+
+      <Modal visible={renaming} transparent animationType="fade" onRequestClose={closeRename}>
+        <View style={styles.modalOverlay}>
+          <GlassCard style={styles.modalCard} glow>
+            <Text style={styles.modalTitle}>Rename Template</Text>
+            <Input
+              value={draftName}
+              onChangeText={setDraftName}
+              placeholder="Template name"
+              autoFocus
+            />
+            <View style={styles.modalBtnRow}>
+              <Button title="Cancel" variant="secondary" onPress={closeRename} style={styles.modalBtn} />
+              <Button
+                title="Save"
+                onPress={() => {
+                  const trimmed = draftName.trim();
+                  if (managing && trimmed) {
+                    renameTemplate(managing.id, trimmed);
+                    setTemplates(prev =>
+                      prev.map(t => (t.id === managing.id ? { ...t, name: trimmed } : t))
+                    );
+                    setToast('Template renamed');
+                  }
+                  closeRename();
+                }}
+                style={styles.modalBtn}
+              />
+            </View>
+          </GlassCard>
+        </View>
+      </Modal>
+
+      <Toast visible={toast !== null} message={toast ?? ''} onHide={() => setToast(null)} />
 
       {sheet}
     </SafeAreaView>
@@ -258,6 +373,36 @@ const styles = StyleSheet.create({
     ...Typography.labelSm,
     color: Colors.textFixedDark,
     fontWeight: '700',
+  },
+  manageBtn: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: Overlay.scrim,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: Spacing.marginMobile,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 420,
+    padding: Spacing.md,
+    gap: Spacing.sm,
+  },
+  modalTitle: {
+    ...Typography.titleLg,
+    color: Colors.text,
+  },
+  modalBtnRow: {
+    flexDirection: 'row',
+    gap: Spacing.xs,
+  },
+  modalBtn: {
+    flex: 1,
   },
   ghostStartBtn: {
     width: 40,
