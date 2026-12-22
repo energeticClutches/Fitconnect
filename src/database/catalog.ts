@@ -32,6 +32,10 @@ export const muscleSegments = (category: string): string[] =>
 /** The first listed muscle is treated as the primary mover. */
 export const primaryMuscleOf = (category: string): string => muscleSegments(category)[0] || '';
 
+/** Every muscle after the primary mover, in the catalogue's order. */
+export const secondaryMusclesOf = (category: string): string =>
+  muscleSegments(category).slice(1).join(', ');
+
 /** An exercise spanning more than one muscle group is treated as a compound lift. */
 export const compoundIsolationOf = (category: string): 'Compound' | 'Isolation' =>
   muscleSegments(category).length > 1 ? 'Compound' : 'Isolation';

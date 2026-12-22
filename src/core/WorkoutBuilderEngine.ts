@@ -43,6 +43,15 @@ export const BODY_PARTS = [
   { name: 'Full Body', muscles: ['Full Body'] },
 ];
 
+/**
+ * The catalogue files lat work under "Upper Back", so choosing Lats alone used to
+ * match nothing and return an empty workout. These are its vertical pulls and pull-overs.
+ */
+const LAT_EXERCISES = new Set([
+  'Pull-Up', 'Chin-Up', 'Lat Pulldown', 'Weighted Pull-Up', 'One-Arm Pull-Up', 'Lat Pull-Over',
+  'Single-Arm DB Row', 'Seated Cable Row', 'Bar Muscle-Up', 'Ring Muscle-Up',
+]);
+
 export { EQUIPMENT_OPTIONS } from './equipmentFilter';
 
 export class WorkoutBuilderEngine {
@@ -104,7 +113,7 @@ export class WorkoutBuilderEngine {
         const secondary = ex.secondary_muscle || '';
         const category = ex.category || '';
         return config.muscleFocus.some(focus =>
-          primary.includes(focus) || secondary.includes(focus) || category.includes(focus)
+          (focus === 'Lats' && LAT_EXERCISES.has(ex.name)) || primary.includes(focus) || secondary.includes(focus) || category.includes(focus)
         );
       });
     }

@@ -3,9 +3,11 @@ import {
   comprehensiveExercises,
   TEMPLATE_SEEDS,
   primaryMuscleOf,
+  secondaryMusclesOf,
   compoundIsolationOf,
 } from './catalog';
-
+import { FOOD_SEEDS } from './foods';
+import { migrateToV2 } from './migrations/v2';
 
 let dbInstance: SQLite.SQLiteDatabase | null = null;
 
@@ -22,10 +24,13 @@ let dbInstance: SQLite.SQLiteDatabase | null = null;
  * is recoverable -- every statement below is idempotent, so bumping later
  * applies the change safely.
  */
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
-/** Bump when catalog.ts (exercises or TEMPLATE_SEEDS) changes. */
-const SEED_VERSION = 1;
+/** Bump when catalog.ts (exercises or TEMPLATE_SEEDS) or foods.ts changes. */
+const SEED_VERSION = 2;
+
+/** Written into backups, so a restore knows which shape it is reading. */
+export const CURRENT_SCHEMA_VERSION = SCHEMA_VERSION;
 
 export function getDatabase(): SQLite.SQLiteDatabase {
   if (!dbInstance) {
@@ -39,6 +44,7 @@ export function getDatabase(): SQLite.SQLiteDatabase {
       PRAGMA journal_mode = WAL;
       PRAGMA synchronous = NORMAL;
       PRAGMA foreign_keys = ON;
+      PRAGMA busy_timeout = 3000;
     `);
   }
   return dbInstance;
@@ -56,11 +62,19 @@ export function initDatabase() {
 
   const schema = db.getFirstSync<{ user_version: number }>('PRAGMA user_version;')?.user_version ?? 0;
   if (schema < SCHEMA_VERSION) {
-    db.withTransactionSync(() => applySchema(db));
+    db.withTransactionSync(() => {
+      if (schema < 1) applySchema(db);
+      if (schema < 2) migrateToV2(db);
+    });
     // Outside the transaction: PRAGMA user_version is not transactional.
     db.execSync(`PRAGMA user_version = ${SCHEMA_VERSION};`);
   }
 
+  seedIfNeeded(db);
+}
+
+/** Applies the catalogue, starter templates and food list if this install has not had them. */
+export function seedIfNeeded(db: SQLite.SQLiteDatabase = getDatabase()) {
   const seeded = Number(
     db.getFirstSync<{ value: string }>("SELECT value FROM Meta WHERE key = 'seed_version';")?.value ?? -1
   );
@@ -68,6 +82,7 @@ export function initDatabase() {
     db.withTransactionSync(() => {
       seedCatalog(db);
       seedTemplates(db);
+      seedFoods(db);
       db.runSync(
         `INSERT INTO Meta (key, value) VALUES ('seed_version', ?)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value;`,
@@ -346,14 +361,15 @@ function seedCatalog(db: SQLite.SQLiteDatabase) {
   // `WHERE is_custom = 0` guard on the conflict branch still protects exercises
   // the user added themselves.
   const upsert = db.prepareSync(
-    `INSERT INTO Exercise (name, category, icon_name, is_custom, level, equipment, primary_muscle, compound_isolation)
-     VALUES (?, ?, ?, 0, ?, ?, ?, ?)
+    `INSERT INTO Exercise (name, category, icon_name, is_custom, level, equipment, primary_muscle, secondary_muscle, compound_isolation)
+     VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)
      ON CONFLICT(name) DO UPDATE SET
        category = excluded.category,
        icon_name = excluded.icon_name,
        level = excluded.level,
        equipment = excluded.equipment,
        primary_muscle = excluded.primary_muscle,
+       secondary_muscle = excluded.secondary_muscle,
        compound_isolation = excluded.compound_isolation
      WHERE Exercise.is_custom = 0;`
   );
@@ -367,6 +383,7 @@ function seedCatalog(db: SQLite.SQLiteDatabase) {
         ex.level,
         ex.equipment,
         primaryMuscleOf(ex.category),
+        secondaryMusclesOf(ex.category),
         compoundIsolationOf(ex.category),
       ]);
     }
@@ -435,5 +452,23 @@ function seedTemplates(db: SQLite.SQLiteDatabase) {
         [template.id, ex.id, orderIndex++]
       );
     }
+  }
+}
+
+function seedFoods(db: SQLite.SQLiteDatabase) {
+  const upsert = db.prepareSync(
+    `INSERT INTO Food (name, portion, grams, kcal, protein, carbs, fat, is_custom)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+     ON CONFLICT(name) DO UPDATE SET
+       portion = excluded.portion, grams = excluded.grams, kcal = excluded.kcal,
+       protein = excluded.protein, carbs = excluded.carbs, fat = excluded.fat
+     WHERE Food.is_custom = 0
+       AND (Food.portion, Food.grams, Food.kcal, Food.protein, Food.carbs, Food.fat)
+           IS NOT (excluded.portion, excluded.grams, excluded.kcal, excluded.protein, excluded.carbs, excluded.fat);`
+  );
+  try {
+    for (const f of FOOD_SEEDS) upsert.executeSync([...f]);
+  } finally {
+    upsert.finalizeSync();
   }
 }

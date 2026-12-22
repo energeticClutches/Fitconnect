@@ -22,6 +22,10 @@ export interface ExerciseSetState {
   isCompleted: boolean;
   isWarmup: boolean;
   isFailure: boolean;
+  /** Absent on sessions saved before drop sets existed. */
+  isDrop?: boolean;
+  /** Rate of perceived exertion, 6 to 10 in halves. */
+  rpe?: number | null;
 }
 
 export interface WorkoutExerciseState {
@@ -36,6 +40,10 @@ export interface WorkoutExerciseState {
   targetReps?: string;
   /** Prescribed rest for this exercise, overriding the user's global default. */
   restSeconds?: number;
+  /** Prescribed number of sets, when the workout carries one. */
+  targetSets?: number;
+  /** Exercises sharing a number are performed back to back. */
+  supersetGroup?: number | null;
   sets: ExerciseSetState[];
 }
 
@@ -136,3 +144,53 @@ export const withSetRestored = (
     sets: reindex(sets),
   });
 };
+
+/** Moves an exercise one place up or down. Ends of the list are a no-op. */
+export const withExerciseMoved = (
+  exercises: WorkoutExerciseState[],
+  index: number,
+  direction: -1 | 1,
+): WorkoutExerciseState[] => {
+  const to = index + direction;
+  if (!exercises[index] || !exercises[to]) return exercises;
+  const next = [...exercises];
+  [next[index], next[to]] = [next[to], next[index]];
+  return next;
+};
+
+/** Links an exercise with the one after it, or releases the group it is already in. */
+export const withSupersetToggled = (
+  exercises: WorkoutExerciseState[],
+  index: number,
+): WorkoutExerciseState[] => {
+  const target = exercises[index];
+  if (!target) return exercises;
+  if (target.supersetGroup) {
+    const group = target.supersetGroup;
+    return exercises.map((ex) => (ex.supersetGroup === group ? { ...ex, supersetGroup: null } : ex));
+  }
+  const partner = exercises[index + 1];
+  if (!partner) return exercises;
+  const group = partner.supersetGroup ?? Math.max(0, ...exercises.map((e) => e.supersetGroup ?? 0)) + 1;
+  return exercises.map((ex, i) => (i === index || i === index + 1 ? { ...ex, supersetGroup: group } : ex));
+};
+
+/**
+ * Whether finishing a set should start the rest timer. Inside a superset, rest
+ * comes after the last exercise of the group, not between its members.
+ */
+export const restsAfter = (exercises: WorkoutExerciseState[], index: number): boolean => {
+  const group = exercises[index]?.supersetGroup;
+  if (!group) return true;
+  return !exercises.slice(index + 1).some((ex) => ex.supersetGroup === group);
+};
+
+/** Rewrites every weight, for a change of unit part-way through a workout. */
+export const withWeightsConverted = (
+  exercises: WorkoutExerciseState[],
+  convert: (weight: number) => number,
+): WorkoutExerciseState[] =>
+  exercises.map((ex) => ({
+    ...ex,
+    sets: ex.sets.map((s) => (s.weight ? { ...s, weight: convert(s.weight) } : s)),
+  }));

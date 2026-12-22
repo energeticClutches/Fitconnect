@@ -16,6 +16,12 @@ export interface StreakResult {
   longest: number;
 }
 
+export type IsScheduled = (dateStr: string) => boolean;
+
+/** The weekly pattern, with any one-off moves the user made on top of it. */
+export const scheduleOf = (scheduledDays: number[], exceptions?: Map<string, boolean>): IsScheduled =>
+  (dateStr) => exceptions?.get(dateStr) ?? scheduledDays.includes(parseLocalDateStr(dateStr).getDay());
+
 /**
  * Whether a day keeps a streak alive.
  *
@@ -27,12 +33,9 @@ export interface StreakResult {
  */
 const dayHoldsStreak = (
   dateStr: string,
-  scheduledDays: number[],
+  isScheduled: IsScheduled,
   hasSession: (d: string) => boolean,
-): boolean => {
-  if (hasSession(dateStr)) return true;
-  return !scheduledDays.includes(parseLocalDateStr(dateStr).getDay());
-};
+): boolean => hasSession(dateStr) || !isScheduled(dateStr);
 
 /**
  * Consecutive days on plan, ending today.
@@ -52,7 +55,9 @@ export const computeStreak = (
   scheduledDays: number[],
   hasSession: (dateStr: string) => boolean,
   lookbackDays: number = 365,
+  exceptions?: Map<string, boolean>,
 ): StreakResult => {
+  const isScheduled = scheduleOf(scheduledDays, exceptions);
   let current = 0;
   let cursor = todayStr;
   // A run must contain at least one session. Rest days extend a streak but must
@@ -61,14 +66,14 @@ export const computeStreak = (
   let currentHasSession = false;
 
   const todayIsPending =
-    !hasSession(todayStr) && scheduledDays.includes(parseLocalDateStr(todayStr).getDay());
+    !hasSession(todayStr) && isScheduled(todayStr);
 
   if (todayIsPending) {
     cursor = addDaysToDateStr(todayStr, -1);
   }
 
   for (let i = 0; i < lookbackDays; i++) {
-    if (!dayHoldsStreak(cursor, scheduledDays, hasSession)) break;
+    if (!dayHoldsStreak(cursor, isScheduled, hasSession)) break;
     if (hasSession(cursor)) currentHasSession = true;
     current++;
     cursor = addDaysToDateStr(cursor, -1);
@@ -85,7 +90,7 @@ export const computeStreak = (
   for (let i = 0; i < lookbackDays; i++) {
     const pending = day === todayStr && todayIsPending;
 
-    if (pending || dayHoldsStreak(day, scheduledDays, hasSession)) {
+    if (pending || dayHoldsStreak(day, isScheduled, hasSession)) {
       if (!pending) {
         if (hasSession(day)) runHasSession = true;
         run++;
@@ -111,8 +116,10 @@ export const buildWeekStrip = (params: {
   scheduledDays: number[];
   hasSession: (dateStr: string) => boolean;
   ratingFor?: (dateStr: string) => number;
+  exceptions?: Map<string, boolean>;
 }): WeekDay[] => {
   const { todayStr, scheduledDays, hasSession, ratingFor } = params;
+  const scheduledOn = scheduleOf(scheduledDays, params.exceptions);
 
   const todayDow = parseLocalDateStr(todayStr).getDay();
   const backToMonday = todayDow === 0 ? 6 : todayDow - 1;
@@ -122,7 +129,7 @@ export const buildWeekStrip = (params: {
 
   for (let i = 0; i < 7; i++) {
     const dayOfWeek = parseLocalDateStr(cursor).getDay();
-    const isScheduled = scheduledDays.includes(dayOfWeek);
+    const isScheduled = scheduledOn(cursor);
     const trained = hasSession(cursor);
 
     let status: WeekDayStatus;

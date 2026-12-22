@@ -1,3 +1,4 @@
+import { scheduleOf } from './streak';
 import { toLocalDateStr, parseLocalDateStr, addDaysToDateStr } from '../utils/dateUtils';
 
 export type DayStatus = 'completed' | 'makeup' | 'missed' | 'rest';
@@ -58,10 +59,10 @@ export const classifyDay = (
   dateStr: string,
   todayStr: string,
   scheduledDays: number[],
-  hasSession: boolean
+  hasSession: boolean,
+  exceptions?: Map<string, boolean>
 ): DayStatus => {
-  const dayOfWeek = parseLocalDateStr(dateStr).getDay();
-  const isScheduled = scheduledDays.includes(dayOfWeek);
+  const isScheduled = scheduleOf(scheduledDays, exceptions)(dateStr);
 
   if (hasSession) return isScheduled ? 'completed' : 'makeup';
   if (isScheduled && dateStr < todayStr) return 'missed';
@@ -78,6 +79,7 @@ export const buildCalendarGrid = (params: {
   todayStr: string;
   scheduledDays: number[];
   sessionsByDate: Map<string, CalendarSession>;
+  exceptions?: Map<string, boolean>;
 }): CalendarDay[] => {
   const { startStr, endStr, todayStr, scheduledDays, sessionsByDate } = params;
   const { gridStart, gridEnd } = gridBounds(startStr, endStr);
@@ -91,7 +93,7 @@ export const buildCalendarGrid = (params: {
 
     grid.push({
       date: cursor,
-      status: classifyDay(cursor, todayStr, scheduledDays, !!session),
+      status: classifyDay(cursor, todayStr, scheduledDays, !!session, params.exceptions),
       rating: session?.intensity_rating ?? 0,
       isMuted: cursor < startStr || cursor > endStr,
       isToday: cursor === todayStr,

@@ -1,4 +1,4 @@
-import { NativeModule, requireNativeModule } from 'expo';
+import { NativeModule, requireOptionalNativeModule } from 'expo';
 
 declare class FitconnectStepTrackerModule extends NativeModule {
   /** True when ACTIVITY_RECOGNITION is granted (always true below Android 10). */
@@ -10,4 +10,13 @@ declare class FitconnectStepTrackerModule extends NativeModule {
   stopTracking(): void;
 }
 
-export default requireNativeModule<FitconnectStepTrackerModule>('FitconnectStepTracker');
+// The module is Android only. Elsewhere the app must still start, so the missing
+// module becomes a tracker that is never permitted and never runs.
+const unavailable = {
+  hasPermission: () => false,
+  requestPermissionAsync: async () => false,
+  startTracking: () => false,
+  stopTracking: () => {},
+} as unknown as FitconnectStepTrackerModule;
+
+export default requireOptionalNativeModule<FitconnectStepTrackerModule>('FitconnectStepTracker') ?? unavailable;
