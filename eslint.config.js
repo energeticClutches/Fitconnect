@@ -26,4 +26,9 @@ module.exports = defineConfig([
       },
     },
   },
+  {
+    // Several tests must set the time zone before the code under test is loaded.
+    files: ['tests/**'],
+    rules: { 'import/first': 'off' },
+  },
 ]);

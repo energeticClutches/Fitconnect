@@ -738,6 +738,7 @@ Every screen was rebuilt on one design system. The workout logic, the 115 exerci
 - The rest alert named its notification channel in the wrong place, so Android used the default one.
 - The step module's config plugin added its service again on every prebuild. It is now an ordinary library manifest.
 - Ticking an empty set logged last session's numbers. It now logs today's target.
+- Minimising a workout cancelled the rest timer and its alert. Rest now keeps running.
 
 **Found by simulating 16 weeks of training**
 
