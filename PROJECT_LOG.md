@@ -739,6 +739,7 @@ Every screen was rebuilt on one design system. The workout logic, the 115 exerci
 - The step module's config plugin added its service again on every prebuild. It is now an ordinary library manifest.
 - Ticking an empty set logged last session's numbers. It now logs today's target.
 - Minimising a workout cancelled the rest timer and its alert. Rest now keeps running.
+- The step tracker opened the database inside the app's process with Android's own SQLite, beside expo-sqlite's copy. Closing one connection deleted the other's write-ahead log, which lost recent writes and crashed the app with "database disk image is malformed". The tracker, widget and boot receiver now run in their own `:steps` process, and app transactions take the write lock when they begin. Found by running the release build on an Android 13 emulator.
 
 **Found by simulating 16 weeks of training**
 

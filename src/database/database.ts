@@ -40,14 +40,36 @@ export function getDatabase(): SQLite.SQLiteDatabase {
     // the native step tracker holds its own connection to this same file.
     // NORMAL synchronous is the standard companion -- durable across app
     // crashes, and only at risk from an OS-level power loss.
+    // The timeout comes first so that the others wait for the tracker too.
     dbInstance.execSync(`
+      PRAGMA busy_timeout = 3000;
       PRAGMA journal_mode = WAL;
       PRAGMA synchronous = NORMAL;
       PRAGMA foreign_keys = ON;
-      PRAGMA busy_timeout = 3000;
     `);
+    takeWriteLockFirst(dbInstance);
   }
   return dbInstance;
+}
+
+/**
+ * Makes transactions claim the write lock when they begin.
+ *
+ * Expo opens them with a plain BEGIN, which claims it at the first write. If the
+ * step tracker saves between a transaction's first read and its first write, SQLite
+ * then fails it at once with "database is locked", whatever the busy timeout.
+ */
+function takeWriteLockFirst(db: SQLite.SQLiteDatabase) {
+  db.withTransactionSync = (task) => {
+    db.execSync('BEGIN IMMEDIATE');
+    try {
+      task();
+      db.execSync('COMMIT');
+    } catch (error) {
+      db.execSync('ROLLBACK');
+      throw error;
+    }
+  };
 }
 
 /**

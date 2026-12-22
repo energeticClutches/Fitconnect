@@ -19,6 +19,9 @@ import java.io.File
  * The schema is owned by the JS layer (`initDatabase`). If the file or its tables do
  * not exist yet -- e.g. the BootReceiver started the service before the user has ever
  * opened the app -- writes are skipped rather than creating a rival database.
+ *
+ * Never use this class in the app's own process. The manifest runs everything that does
+ * in ":steps", and explains why.
  */
 class SQLiteHelper(private val context: Context) {
 
@@ -40,7 +43,9 @@ class SQLiteHelper(private val context: Context) {
         }
 
         return try {
-            SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).also { db = it }
+            // The app keeps the file in WAL mode. Without this flag Android switches it back.
+            val flags = SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.ENABLE_WRITE_AHEAD_LOGGING
+            SQLiteDatabase.openDatabase(file.path, null, flags).also { db = it }
         } catch (e: Exception) {
             Log.e("FitConnectNative", "Could not open database: ${e.message}")
             null

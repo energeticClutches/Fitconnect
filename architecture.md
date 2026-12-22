@@ -14,6 +14,8 @@ modules/fitconnect-step-tracker   Android service, sensor logic and home-screen 
 
 SQLite is the only source of truth. The store holds the profile, preferences and the workout in progress; everything else is read from the database when a screen shows it. `useQuery` (src/ui/useQuery.ts) caches a read until the database changes, and `mutate` runs a write and refreshes what is on screen.
 
+The step tracker writes to the same file from a second process, `:steps`. It must stay there: it uses Android's own SQLite, and two copies of SQLite in one process corrupt a shared database.
+
 ## Data that must survive
 
 - `initDatabase` compares `PRAGMA user_version` with `SCHEMA_VERSION` and runs only the missing migrations, inside a transaction. A failed upgrade changes nothing and is retried on the next launch.

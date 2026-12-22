@@ -24,12 +24,25 @@ class StepsWidget : AppWidgetProvider() {
     }
 
     companion object {
-        /** Redraws every placed widget. Does nothing when there is none. */
+        /** Redraws every placed widget. Opens the database, so call it from the tracker's process only. */
         fun refresh(context: Context) {
-            val manager = AppWidgetManager.getInstance(context) ?: return
-            val ids = manager.getAppWidgetIds(ComponentName(context, StepsWidget::class.java))
-            if (ids.isNotEmpty()) manager.updateAppWidget(ids, views(context))
+            val ids = placed(context)
+            if (ids.isNotEmpty()) AppWidgetManager.getInstance(context).updateAppWidget(ids, views(context))
         }
+
+        /** Asks the tracker's process to redraw. This is the one the app itself uses. */
+        fun requestRefresh(context: Context) {
+            val ids = placed(context)
+            if (ids.isEmpty()) return
+            context.sendBroadcast(
+                Intent(context, StepsWidget::class.java)
+                    .setAction(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+            )
+        }
+
+        private fun placed(context: Context): IntArray =
+            AppWidgetManager.getInstance(context)?.getAppWidgetIds(ComponentName(context, StepsWidget::class.java)) ?: IntArray(0)
 
         private fun views(context: Context): RemoteViews {
             val db = SQLiteHelper(context)

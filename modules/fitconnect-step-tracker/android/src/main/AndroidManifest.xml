@@ -10,13 +10,20 @@
 
   <uses-feature android:name="android.hardware.sensor.stepcounter" android:required="false" />
 
+  <!--
+    Everything here that opens the database runs in ":steps", away from the app. The app reads
+    the same file through expo-sqlite's own copy of SQLite, and SQLite's file locks do not
+    protect two copies inside one process: closing one connection deletes the other's
+    write-ahead log and corrupts the database.
+  -->
   <application>
     <service
       android:name=".StepTrackingService"
+      android:process=":steps"
       android:exported="false"
       android:foregroundServiceType="health" />
 
-    <receiver android:name=".BootReceiver" android:exported="false">
+    <receiver android:name=".BootReceiver" android:process=":steps" android:exported="false">
       <intent-filter>
         <action android:name="android.intent.action.BOOT_COMPLETED" />
         <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
@@ -25,6 +32,7 @@
 
     <receiver
       android:name=".StepsWidget"
+      android:process=":steps"
       android:exported="false"
       android:label="@string/fitconnect_widget_name">
       <intent-filter>

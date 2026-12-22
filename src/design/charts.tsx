@@ -70,7 +70,7 @@ export function LineChart({ data, format, unit, height = 150, name }: ChartProps
   const p = geo?.points[active];
 
   return (
-    <View onLayout={onLayout} accessible accessibilityLabel={`${name}. ${data.length} points, from ${format(data[0].value)} to ${format(data[data.length - 1].value)} ${unit ?? ''}`}>
+    <View onLayout={onLayout} accessible accessibilityLabel={`${name}. ${data.length} ${data.length === 1 ? 'point' : 'points'}, from ${format(data[0].value)} to ${format(data[data.length - 1].value)} ${unit ?? ''}`}>
       <Readout datum={data[active]} format={format} unit={unit} />
       {geo && p ? (
         <View style={s.plotRow}>

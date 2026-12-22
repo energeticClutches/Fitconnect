@@ -106,7 +106,7 @@ class FitconnectStepTrackerModule : Module() {
 
     /** Redraws the home-screen widget after the goal or the data changed inside the app. */
     Function("refreshWidget") {
-      appContext.reactContext?.let { StepsWidget.refresh(it) }
+      appContext.reactContext?.let { StepsWidget.requestRefresh(it) }
     }
   }
 }
