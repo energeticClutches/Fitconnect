@@ -28,7 +28,7 @@ export default function Lifts() {
               <Block style={{ gap: 2 }}>
                 <View style={{ flexDirection: 'row', gap: space.sm }}><Txt v="bodyStrong" style={{ flex: 1 }}>{l.name}</Txt><ActionTag rec={l.recommendation} /></View>
                 <Txt v="smallStrong">{l.recommendation.headline}</Txt>
-                <Txt v="small" c="textMuted">{l.recommendation.reason} Last trained {relativeDay(l.lastDone).toLowerCase() === 'today' ? 'today' : relativeDay(l.lastDone)}.</Txt>
+                <Txt v="small" c="textMuted">{l.recommendation.reason} Last trained {relativeDay(l.lastDone).replace(/^(Today|Yesterday)$/, (d) => d.toLowerCase())}.</Txt>
               </Block>
             </Tap>
           ))}

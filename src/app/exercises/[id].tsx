@@ -54,7 +54,7 @@ export default function ExerciseDetail() {
 
   const add = () => {
     useStore.getState().addExerciseToSession(id);
-    toast(`${ex.name} added to ${active!.name}.`);
+    toast(`${ex.name} added to your workout.`);
     router.push('/workout');
   };
 

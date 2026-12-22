@@ -52,8 +52,8 @@ export default function WorkoutDetail() {
         <Figures items={[
           { label: 'minutes', value: String(Math.max(1, Math.round(w.duration_seconds / 60))) },
           { label: 'working sets', value: String(working) },
-          { label: `${unitLabel(unit)} volume`, value: compact(weightIn(w.volume, unit)) },
-          ...(w.intensity_rating ? [{ label: 'effort of 10', value: String(w.intensity_rating) }] : []),
+          { label: `${unitLabel(unit)} volume`, value: compact(weightIn(w.volume, unit), 1000) },
+          ...(w.intensity_rating ? [{ label: 'effort', value: String(w.intensity_rating), unit: '/10' }] : []),
         ]} />
         {w.notes ? <Block><Txt>{w.notes}</Txt></Block> : null}
       </Section>

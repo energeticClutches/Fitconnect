@@ -16,6 +16,9 @@ const MINUTES = [15, 30, 45, 60, 75, 90];
 const INTENSITY: IntensityLevel[] = ['Light', 'Moderate', 'High', 'Extreme'];
 const EQUIPMENT: Record<string, string[]> = { 'Full Gym': ['Full Gym'], Dumbbells: ['Dumbbell', 'Kettlebell'], Bodyweight: ['Bodyweight'] };
 
+/** Holds are counted in seconds, so the builder's rep range would ask for a ten-second plank. */
+const inSeconds = (w: GeneratedWorkout): GeneratedWorkout => ({ ...w, exercises: w.exercises.map((e) => (isTimedExercise(e.name) ? { ...e, reps: '30-60' } : e)) });
+
 export default function Builder() {
   const router = useRouter();
   const start = useStartWorkout();
@@ -30,7 +33,7 @@ export default function Builder() {
   const [name, setName] = useState<string | null>(null);
 
   const muscles = BODY_PARTS.find((b) => b.name === part)?.muscles ?? [];
-  const build = () => setWorkout(WorkoutBuilderEngine.generate({ bodyPart: part, muscleFocus: focus.length ? focus : muscles, experience: level, intensity, equipment, durationMinutes: minutes }));
+  const build = () => setWorkout(inSeconds(WorkoutBuilderEngine.generate({ bodyPart: part, muscleFocus: focus.length ? focus : muscles, experience: level, intensity, equipment, durationMinutes: minutes })));
   // "Full Gym" already means everything, so it and the single items replace each other.
   const pickEquipment = (next: string[]) => {
     const added = next.find((e) => !equipment.includes(e));
@@ -44,18 +47,18 @@ export default function Builder() {
         <>
           <Btn title="Start workout" icon="play" onPress={() => void start(() => useStore.getState().startGeneratedWorkout(workout))} />
           <View style={{ flexDirection: 'row', gap: space.xs }}>
-            <Btn title="Different exercises" icon="swap" kind="plain" small style={{ flex: 1 }} onPress={build} />
+            <Btn title="Shuffle" icon="swap" kind="plain" small style={{ flex: 1 }} onPress={build} />
             <Btn title="Save for later" kind="plain" small style={{ flex: 1 }} onPress={() => setName(workout.name)} />
           </View>
         </>
       ) : undefined}>
         <Section>
           {workout.exercises.map((e) => (
-            <Row key={e.exerciseId} title={e.name} lead={<MuscleTile muscle={e.primaryMuscle} />} detail={`${e.equipment}. Rest ${e.restSeconds} s`} value={`${e.sets} × ${e.reps.replace('-', '–')}`} unit={isTimedExercise(e.name) ? 'seconds' : 'reps'} onPress={() => router.push(`/exercises/${e.exerciseId}`)} />
+            <Row key={e.exerciseId} title={e.name} lead={<MuscleTile muscle={e.primaryMuscle} />} detail={`${e.equipment}. Rest\u00a0${e.restSeconds}\u00a0s`} value={`${e.sets} × ${e.reps.replace('-', '–')}`} unit={isTimedExercise(e.name) ? 'seconds' : 'reps'} onPress={() => router.push(`/exercises/${e.exerciseId}`)} />
           ))}
           {workout.exercises.length === 0 ? <Empty icon="search" title="Nothing fits those choices" body="No exercise in the library trains that with the equipment you picked." action="Change the choices" onAction={() => setWorkout(null)} /> : null}
         </Section>
-        <Sheet visible={name !== null} onClose={() => setName(null)} title="Save for later" footer={<Btn title="Save workout" disabled={!name?.trim()} onPress={() => { mutate(() => useStore.getState().saveGeneratedTemplate(workout, name!.trim())); setName(null); toast('Saved to your workouts.'); }} />}>
+        <Sheet visible={name !== null} onClose={() => setName(null)} title="Save for later" footer={<Btn title="Save workout" disabled={!name?.trim()} onPress={() => { mutate(() => useStore.getState().saveGeneratedTemplate(workout, (name ?? '').trim())); setName(null); toast('Saved to your workouts.'); }} />}>
           <Field label="Name" value={name ?? ''} onChangeText={setName} maxLength={40} />
         </Sheet>
       </Screen>

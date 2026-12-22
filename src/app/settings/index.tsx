@@ -57,10 +57,11 @@ export default function Settings() {
   const needed = program?.weekdays.length;
   return (
     <Screen back title="Settings">
-      <Section title="Training">
+      <Section title="Training and food">
         <Row icon="today" title="Training days" detail={sortWeekdays(user.scheduledWorkoutDays).map((d) => DAYS_SHORT[d]).join(', ')} onPress={() => setDays(user.scheduledWorkoutDays)} />
         <StepperRow label="Rest between sets" detail="Used when an exercise has no rest time of its own" value={user.restTimerSeconds} display={clock(user.restTimerSeconds)} min={15} max={300} step={15} onChange={(v) => mutate(() => store().updateRestTimer(v))} />
         {exact ? null : <Row icon="timer" title="Allow on-time rest alerts" detail="Your phone may delay them while its screen is off" onPress={() => StepTracker.openExactAlarmSettings()} />}
+        <Row icon="fuel" title="Nutrition targets" onPress={() => router.push('/settings/nutrition')} />
         <Block><Txt v="bodyStrong">Units</Txt><Segmented label="Units" value={unit} onChange={(u) => mutate(() => store().updateUserSettings(u, user.biometricEnabled))} options={[{ value: 'kgs', label: 'Kilograms' }, { value: 'lbs', label: 'Pounds' }]} /></Block>
       </Section>
 
@@ -84,7 +85,6 @@ export default function Settings() {
       <Section title="Privacy" note="FitConnect has no account and sends nothing anywhere. Your data leaves this phone only when you share a file yourself.">
         {Platform.OS === 'web' ? null : <SwitchRow label="App lock" detail="Ask for fingerprint, face or PIN when you open the app" value={user.biometricEnabled} onChange={(v) => void lock(v)} />}
         <Row icon="export" title="Back up, restore, export" onPress={() => router.push('/settings/data')} />
-        <Row icon="fuel" title="Nutrition targets" onPress={() => router.push('/settings/nutrition')} />
         <Row icon="trash" title="Delete everything" danger onPress={() => void erase()} />
       </Section>
       <Txt v="small" c="textMuted" center>FitConnect {Constants.expoConfig?.version}</Txt>

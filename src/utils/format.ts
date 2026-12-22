@@ -10,8 +10,9 @@ export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', '
 export const grouped = (n: number): string => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
 /** Short form for axes and tight cells: 12450 -> "12.5k". */
-export const compact = (n: number): string =>
-  Math.abs(n) >= 10000 ? `${+(n / 1000).toFixed(n >= 100000 ? 0 : 1)}k` : grouped(n);
+/** `from` is where thousands turn into k: lower it where four digits would not fit. */
+export const compact = (n: number, from = 10000): string =>
+  Math.abs(n) >= from ? `${+(n / 1000).toFixed(n >= 100000 ? 0 : 1)}k` : grouped(n);
 
 export const unitLabel = (unit: string): string => (unit === 'lbs' ? 'lb' : 'kg');
 export const weightIn = (kg: number, unit: string): number => toDisplayWeight(kg, unit);

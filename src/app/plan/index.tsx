@@ -21,6 +21,7 @@ export default function Plan() {
   const program = useQuery(() => activeProgram(user.id), today);
   const all = useQuery(() => (program ? plannedSessions(program.id) : []), `${today}${program?.id}`);
   const [picked, setPicked] = useState<PlannedSession | null>(null);
+  const [earlier, setEarlier] = useState(false);
   const [days, setDays] = useState<number[] | null>(null);
 
   if (!program) {
@@ -29,6 +30,9 @@ export default function Plan() {
 
   const act = (write: () => void, message: string) => { mutate(write); void syncReminders(); setPicked(null); toast(message); };
   const weeks = [...new Set(all.map((p) => p.week))];
+  // A long-running plan opens on the current week, not on week one.
+  const past = weeks.filter((w) => all.every((p) => p.week !== w || p.date < today));
+  const hidden = past.length < weeks.length ? past.slice(0, -1) : [];
   const done = all.filter((p) => p.status === 'done').length;
   const missed = all.filter((p) => p.status === 'missed').length;
   const taken = new Set(all.filter((p) => p.status === 'planned').map((p) => p.date));
@@ -49,7 +53,8 @@ export default function Plan() {
         <Row icon="today" title="Training days" detail={program.weekdays.map((d) => DAYS_SHORT[d]).join(', ')} onPress={() => setDays(program.weekdays)} />
       </Section>
 
-      {weeks.map((w) => (
+      {hidden.length ? <Btn title={earlier ? 'Hide earlier weeks' : `Show ${plural(hidden.length, 'earlier week')}`} icon={earlier ? 'up' : 'down'} kind="quiet" onPress={() => setEarlier(!earlier)} /> : null}
+      {weeks.filter((w) => earlier || !hidden.includes(w)).map((w) => (
         <Section key={w} title={`Week ${w}`}>
           {all.filter((p) => p.week === w).map((p) => (
             <Row key={p.id} icon={STATUS[p.status].icon} title={p.name} detail={`${relativeDay(p.date)}${p.status === 'planned' ? '' : `, ${STATUS[p.status].word.toLowerCase()}`}`} detailColor={p.status === 'missed' ? 'danger' : 'textMuted'}

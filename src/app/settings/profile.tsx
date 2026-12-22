@@ -17,8 +17,7 @@ import { mutate } from '../../ui/useQuery';
 export default function EditProfile() {
   const router = useRouter();
   const store = useStore.getState;
-  const { user, unit } = useProfile();
-  const stats = useStore((s) => s.latestStats)!;
+  const { user, stats, unit } = useProfile();
   const [name, setName] = useState(user.username);
   const [photo, setPhoto] = useState(user.avatarUri);
   const [body, setBody] = useState<BodyValues>({ unit, age: stats.age, heightCm: stats.height, weightKg: stats.weight });

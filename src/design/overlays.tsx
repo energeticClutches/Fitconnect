@@ -107,7 +107,7 @@ function Toast({ message }: { message: Message }) {
   }, []);
 
   return (
-    <Animated.View pointerEvents="box-none" style={[s.toastWrap, { bottom: insets.bottom + 84, opacity: show, transform: [{ translateY: show.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }] }]}>
+    <Animated.View pointerEvents="box-none" style={[s.toastWrap, { top: insets.top + space.xs, opacity: show, transform: [{ translateY: show.interpolate({ inputRange: [0, 1], outputRange: [-12, 0] }) }] }]}>
       <View style={s.toast} accessibilityLiveRegion="polite" accessibilityRole="alert">
         <Txt v="small" style={s.toastText}>{message.text}</Txt>
         {message.action ? (

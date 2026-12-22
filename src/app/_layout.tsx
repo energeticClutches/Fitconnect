@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { Stack } from 'expo-router';
+import type { ErrorBoundaryProps } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import { useFonts } from 'expo-font';
@@ -18,6 +19,15 @@ import { Btn, OverlayHost, ThemeProvider, Txt, font, space, useTheme } from '../
 import { AppLock } from '../ui/AppLock';
 
 SplashScreen.preventAutoHideAsync();
+
+/**
+ * Screens that read the profile and need no transition of their own. A route missing from
+ * the guarded group would stay open, with nothing to show, after everything is erased;
+ * tests/routes.test.ts checks that none is.
+ */
+const PROFILE_SCREENS = [
+  'bodyweight', 'calendar', 'challenges', 'exercises/[id]', 'exercises/index', 'history/[id]', 'history/index', 'lifts', 'plan/index', 'plan/new', 'programmes', 'records', 'settings/data', 'settings/index', 'settings/nutrition', 'settings/profile', 'shopping', 'steps', 'template/[id]',
+];
 
 /** Opens the database and loads the profile. The splash stays up for exactly this long. */
 const boot = (): boolean => {
@@ -79,6 +89,7 @@ function App() {
             <Stack.Screen name="summary" options={{ gestureEnabled: false, animation: 'slide_from_bottom' }} />
             <Stack.Screen name="builder" options={{ animation: 'slide_from_bottom' }} />
             <Stack.Screen name="exercises/new" options={{ animation: 'slide_from_bottom' }} />
+            {PROFILE_SCREENS.map((name) => <Stack.Screen key={name} name={name} />)}
           </Stack.Protected>
         </Stack>
       </AppLock>
@@ -87,13 +98,28 @@ function App() {
   );
 }
 
+/** One broken screen must not look like lost training. The active workout is already saved. */
+export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
+  return (
+    <SafeAreaProvider>
+      <ThemeProvider>
+        <Trouble title="Something went wrong" body="Your workouts and records are safe on this phone. Try again, and if it keeps happening, close the app and open it again." onRetry={() => void retry()} />
+      </ThemeProvider>
+    </SafeAreaProvider>
+  );
+}
+
 /** Reached only if SQLite cannot be opened. Nothing is reset or deleted. */
 function BootFailed({ onRetry }: { onRetry: () => void }) {
+  return <Trouble title="Your data could not be opened" body="Nothing has been deleted. This is usually a full phone: free some storage, then try again." onRetry={onRetry} />;
+}
+
+function Trouble({ title, body, onRetry }: { title: string; body: string; onRetry: () => void }) {
   const { c } = useTheme();
   return (
     <View style={{ flex: 1, backgroundColor: c.bg, justifyContent: 'center', padding: space.xl, gap: space.md }}>
-      <Txt v="title">Your data could not be opened</Txt>
-      <Txt c="textMuted">Nothing has been deleted. This is usually a full phone: free some storage, then try again.</Txt>
+      <Txt v="title">{title}</Txt>
+      <Txt c="textMuted">{body}</Txt>
       <Btn title="Try again" onPress={onRetry} />
     </View>
   );

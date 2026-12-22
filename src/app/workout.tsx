@@ -82,10 +82,10 @@ export default function Workout() {
       rest.stop();
       return;
     }
-    // Ticking an untouched row logs what it is ghosting: last time's numbers.
-    const ghost = context.get(ex.exerciseId)?.last[setIdx];
-    const reps = set.reps || ghost?.reps || 0;
-    const weight = set.weight || (ghost ? toDisplayWeight(ghost.weight, unit) : 0);
+    // Ticking an untouched row logs what it is showing: today's target.
+    const ghost = ghostOf(ex, setIdx, context.get(ex.exerciseId), unit);
+    const reps = set.reps || ghost.reps;
+    const weight = set.weight || ghost.weight;
     if (!reps) {
       toast(isTimedExercise(ex.name) ? 'Enter how many seconds you held first.' : 'Enter the reps you did first.');
       return;
@@ -262,6 +262,18 @@ function ClosedExercise({ ex, ctx, unit, onPress }: { ex: WorkoutExerciseState; 
   );
 }
 
+/**
+ * What an empty row stands for, in display units: today's target, at the weight already
+ * used this session if the lifter chose a different one.
+ */
+const ghostOf = (ex: WorkoutExerciseState, set: number, ctx: SessionContext | undefined, unit: string): { weight: number; reps: number } => {
+  if (ex.sets[set].isWarmup) return { weight: 0, reps: 0 };
+  const earlier = ex.sets.slice(0, set).filter(isWorkingSet).pop();
+  const rec = ctx?.rec;
+  if (!rec || rec.action === 'baseline') return { weight: earlier?.weight ?? 0, reps: 0 };
+  return { weight: earlier?.weight ?? weightIn(rec.weightKg ?? 0, unit), reps: rec.reps };
+};
+
 function OpenExercise({ ex, index, ctx, unit, settings, onTick, onSetMenu, onMenu, onClose }: {
   ex: WorkoutExerciseState; index: number; ctx?: SessionContext; unit: string; settings: { upperStep: number; lowerStep: number };
   onTick: (set: number) => void; onSetMenu: (set: number) => void; onMenu: () => void; onClose: () => void;
@@ -272,8 +284,6 @@ function OpenExercise({ ex, index, ctx, unit, settings, onTick, onSetMenu, onMen
   const timed = isTimedExercise(ex.name);
   const rec = ctx?.rec;
   const suggested = rec?.weightKg ? weightIn(rec.weightKg, unit) : null;
-  const open = ex.sets.some((x) => !x.isCompleted && !x.isWarmup);
-  const applied = !open || !rec || ex.sets.every((x) => x.isCompleted || x.isWarmup || (x.reps === rec.reps && (suggested === null || x.weight === suggested)));
   const bodyweight = ex.equipment === 'Bodyweight';
 
   // The set that currently stands as a record, by the same rule that saves it.
@@ -284,10 +294,6 @@ function OpenExercise({ ex, index, ctx, unit, settings, onTick, onSetMenu, onMen
     return pr ? sets.find((x) => x.weight === pr.weight && x.reps === pr.reps)?.i ?? -1 : -1;
   }, [ctx, ex.sets, unit]);
 
-  const apply = () => {
-    if (!rec) return;
-    ex.sets.forEach((x, i) => { if (!x.isCompleted && !x.isWarmup) store().updateSet(index, i, { weight: suggested ?? x.weight, reps: rec.reps }); });
-  };
 
   let number = 0;
   return (
@@ -308,10 +314,9 @@ function OpenExercise({ ex, index, ctx, unit, settings, onTick, onSetMenu, onMen
             step={isLowerBody(primaryMuscleOf(ex.category)) ? settings.lowerStep : settings.upperStep} unit={unitLabel(unit)} /> : null}
           <View style={s.suggestRow}>
             <Tap onPress={() => setWhy(!why)} state={{ expanded: why }} label={`${rec.headline}. ${why ? rec.reason : 'Show why'}`} style={s.fill}>
-              <Txt v="bodyStrong">{rec.headline}{suggested ? `, ${rec.reps} reps` : ''}</Txt>
+              <Txt v="bodyStrong">{rec.headline}{suggested && !rec.headline.includes('aim for') ? `, ${rec.reps} reps` : ''}</Txt>
               {why || rec.action === 'baseline' ? <Txt v="small" c="textMuted">{rec.reason}</Txt> : <Txt v="small" c="primary">Why this weight?</Txt>}
             </Tap>
-            {rec.action !== 'baseline' && !applied ? <Btn title="Use" label={`Use ${suggested ?? ''} for the remaining sets`} small onPress={apply} /> : null}
           </View>
         </View>
       ) : null}
@@ -325,7 +330,7 @@ function OpenExercise({ ex, index, ctx, unit, settings, onTick, onSetMenu, onMen
         </View>
         {ex.sets.map((x, i) => {
           if (!x.isWarmup) number++;
-          const ghost = ctx?.last[i];
+          const ghost = ghostOf(ex, i, ctx, unit);
           const mark = x.isWarmup ? 'W' : x.isDrop ? 'D' : x.isFailure ? 'F' : String(number);
           return (
             <View key={i} style={[s.setRow, s.setBody, x.isCompleted && s.setDone]}>
@@ -333,9 +338,9 @@ function OpenExercise({ ex, index, ctx, unit, settings, onTick, onSetMenu, onMen
                 <Txt v="figure" c={x.isWarmup || x.isDrop || x.isFailure ? 'warning' : x.isCompleted ? 'success' : 'text'}>{mark}</Txt>
                 {x.rpe ? <Txt v="caption" c="textMuted">@{x.rpe}</Txt> : null}
               </Tap>
-              <NumField decimal value={x.weight} placeholder={ghost && ghost.weight > 0 ? String(weightIn(ghost.weight, unit)) : '0'} label={`Weight for set ${i + 1} of ${ex.name}`}
+              <NumField decimal value={x.weight} placeholder={String(ghost.weight)} label={`Weight for set ${i + 1} of ${ex.name}`}
                 onCommit={(weight) => store().updateSet(index, i, { weight })} style={[s.colWeight, x.isCompleted && s.fieldDone]} />
-              <NumField value={x.reps} placeholder={ghost ? String(ghost.reps) : '0'} label={`${timed ? 'Seconds' : 'Reps'} for set ${i + 1} of ${ex.name}`}
+              <NumField value={x.reps} placeholder={String(ghost.reps)} label={`${timed ? 'Seconds' : 'Reps'} for set ${i + 1} of ${ex.name}`}
                 onCommit={(reps) => store().updateSet(index, i, { reps })} style={[s.colReps, x.isCompleted && s.fieldDone]} />
               <View style={s.colTick}>
                 <Tap role="checkbox" state={{ checked: x.isCompleted }} buzz={x.isCompleted ? 'light' : 'success'} onPress={() => onTick(i)} label={`Set ${i + 1} done`} style={[s.tick, x.isCompleted && s.tickOn]}>
@@ -418,7 +423,7 @@ const sheet = (c: Palette) => ({
   joined: { marginTop: -space.xs },
   super: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: space.xxs, paddingBottom: space.xxs },
   exHead: { flexDirection: 'row' as const, alignItems: 'flex-start' as const, paddingLeft: space.md, paddingTop: space.xs },
-  exTitle: { gap: 2, paddingVertical: space.xs },
+  exTitle: { flex: 1, gap: 2, paddingVertical: space.xs },
   suggest: { paddingHorizontal: space.md, paddingVertical: space.sm, gap: space.xs },
   suggestRow: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: space.sm },
   table: { paddingBottom: space.xxs },

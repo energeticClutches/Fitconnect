@@ -35,7 +35,7 @@ interface NumFieldProps {
   onCommit: (value: number) => void;
   /** Whole numbers only (reps), versus fractional loads (weight). */
   decimal?: boolean;
-  /** Ghosted figure from last time, shown while the field is empty. */
+  /** Ghosted figure, shown while the field is empty. */
   placeholder?: string;
   label: string;
   style?: StyleProp<TextStyle>;
@@ -79,7 +79,7 @@ export function NumField({ value, onCommit, decimal, placeholder = '0', label, s
       maxLength={7}
       maxFontSizeMultiplier={1.25}
       accessibilityLabel={label}
-      accessibilityHint={placeholder !== '0' ? `Last time ${placeholder}` : undefined}
+      accessibilityHint={placeholder !== '0' ? `Suggested ${placeholder}` : undefined}
     />
   );
 }
@@ -222,6 +222,7 @@ const sheet = (c: Palette) => ({
   inputFocused: { borderColor: c.primary },
   inputError: { borderColor: c.danger },
   num: {
+    minWidth: 0,
     fontFamily: font.figure, fontSize: 26, fontVariant: ['tabular-nums' as const], textAlign: 'center' as const,
     backgroundColor: c.sunken, borderRadius: radius.sm, borderWidth: 1, borderColor: 'transparent', minHeight: TOUCH, paddingVertical: 0, paddingHorizontal: space.xxs,
   },

@@ -16,7 +16,7 @@ export const restoreFromFile = async (replacing: boolean): Promise<void> => {
     const backup = parseBackup(text, CURRENT_SCHEMA_VERSION);
     const info = describeBackup(backup);
     const yes = await confirm({
-      title: `Restore ${info.name || 'this backup'}?`,
+      title: info.name ? `Restore ${info.name}’s data?` : 'Restore this backup?',
       body: `Saved ${dateText(info.exportedAt, { weekday: false })} with ${plural(info.workouts, 'workout')} and ${plural(info.sets, 'set')}.${replacing ? ' It replaces everything currently in the app.' : ''}`,
       confirm: 'Restore',
       danger: replacing,

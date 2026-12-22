@@ -3,7 +3,6 @@ import { FlatList, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Block, Btn, Empty, Field, Icon, IconBtn, Meter, NumRow, Row, Screen, SearchField, Section, Sheet, StepperRow, Tap, Txt, errorText, radius, space, toast, useStyles } from '../../design';
 import type { Palette } from '../../design';
-import { useStore } from '../../core/store';
 import { MEAL_SLOTS, nutritionTargets, sumMacros } from '../../core/nutrition';
 import type { MealSlot } from '../../core/nutrition';
 import { addFood, addMeal, copyDay, listFoods, mealsBetween, removeMeal, setMealEaten, updateMeal } from '../../data/nutrition';
@@ -19,8 +18,7 @@ const servingText = (n: number, portion: string) => (n === 1 ? portion : `${n} Ã
 export default function Fuel() {
   const s = useStyles(sheet);
   const router = useRouter();
-  const { user, preferences } = useProfile();
-  const stats = useStore((x) => x.latestStats)!;
+  const { user, stats, preferences } = useProfile();
   const today = todayLocalStr();
   const [date, setDate] = useState(today);
   const [adding, setAdding] = useState<MealSlot | null>(null);
@@ -102,12 +100,12 @@ export default function Fuel() {
       {meals.length ? <Btn title={`Copy ${relativeDay(date).toLowerCase() === 'today' ? 'today' : DAYS_LONG[parseLocalDateStr(date).getDay()]} to the rest of the week`} icon="copy" kind="plain" onPress={copy} /> : null}
       <Txt v="small" c="textMuted">Food values are typical figures for home portions, so treat totals as a guide. Targets are an estimate from your age, height, weight and training days.</Txt>
 
-      <FoodSheet slot={adding} onClose={() => setAdding(null)} onAdd={(food, n) => { mutate(() => addMeal(date, adding!, food.id, n)); toast(`${food.name} added to ${adding!.toLowerCase()}.`); setAdding(null); }} />
+      <FoodSheet slot={adding} onClose={() => setAdding(null)} onAdd={(food, n) => { if (!adding) return; mutate(() => addMeal(date, adding, food.id, n)); toast(`${food.name} added to ${adding.toLowerCase()}.`); setAdding(null); }} />
 
       <Sheet visible={!!editing} onClose={() => setEditing(null)} title={editing?.name ?? ''} footer={
         <>
-          <Btn title="Save" onPress={() => { mutate(() => updateMeal(editing!.entryId, servings)); setEditing(null); }} />
-          <Btn title="Remove from this meal" kind="danger" onPress={() => { mutate(() => removeMeal(editing!.entryId)); setEditing(null); }} />
+          <Btn title="Save" onPress={() => { if (editing) mutate(() => updateMeal(editing.entryId, servings)); setEditing(null); }} />
+          <Btn title="Remove from this meal" kind="danger" onPress={() => { if (editing) mutate(() => removeMeal(editing.entryId)); setEditing(null); }} />
         </>
       }>
         {editing ? <Servings food={editing} value={servings} onChange={setServings} /> : null}
@@ -139,11 +137,12 @@ function FoodSheet({ slot, onClose, onAdd }: { slot: MealSlot | null; onClose: (
   const reset = () => { setQuery(''); setPicked(null); setServings(1); setOwn(null); setError(null); };
   const close = () => { reset(); onClose(); };
   const saveOwn = () => {
-    if (!own!.name.trim()) return setError('Give the food a name.');
-    if (!own!.kcal && !own!.protein && !own!.carbs && !own!.fat) return setError('Enter at least one value from the label.');
+    if (!own) return;
+    if (!own.name.trim()) return setError('Give the food a name.');
+    if (!own.kcal && !own.protein && !own.carbs && !own.fat) return setError('Enter at least one value from the label.');
     try {
-      const id = mutate(() => addFood(own!));
-      setPicked({ ...own!, name: own!.name.trim(), portion: own!.portion.trim() || '1 serving', id, is_custom: 1 });
+      const id = mutate(() => addFood(own));
+      setPicked({ ...own, name: own.name.trim(), portion: own.portion.trim() || '1 serving', id, is_custom: 1 });
       setOwn(null);
       setError(null);
     } catch (e) {

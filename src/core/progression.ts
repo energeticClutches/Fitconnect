@@ -10,7 +10,10 @@
  * The plan left four things open. They are settled here, and tested:
  *   - "Target met" is every working set at the session's working weight reaching the
  *     top of its rep range. Landing inside the range is neither a hit nor a miss.
- *   - "Progress" is a new best estimated 1RM (best reps for unloaded movements).
+ *   - "Progress" is a new best estimated 1RM (best reps for unloaded movements), a new
+ *     heaviest working weight, or more reps per set than before at that weight. The last
+ *     two matter right after an increase: 42.5 kg x 10 estimates lower than 40 kg x 15,
+ *     and without them a lifter adding a rep every session would be told to deload.
  *   - A plateau is confirmed by a fourth session without progress, or by two misses.
  *   - After four weeks away, the first session back is 10% lighter.
  *
@@ -137,6 +140,9 @@ interface Replay {
   hits: number;
   misses: number;
   best: number;
+  /** Heaviest working weight so far, and the best average reps a set at it. */
+  top: number;
+  topReps: number;
   bestAt: number;
   sinceBest: number;
   lastAt: number;
@@ -171,12 +177,14 @@ const replay = (sessions: PerformedSession[], prescribed: RepRange | null): Repl
     const range: RepRange = explicit ?? (continues && state ? state.range : { low: own, high: own });
     const verdict: Verdict = explicit || continues ? judgeSession(reps, range, session.targetSets) : 'hit';
 
+    const average = reps.reduce((a, b) => a + b, 0) / reps.length;
+
     if (!state) {
       state = {
         weight, reps, range,
         hits: verdict === 'hit' ? 1 : 0,
         misses: verdict === 'missed' ? 1 : 0,
-        best: score, bestAt: at, sinceBest: 0, lastAt: at,
+        best: score, top: weight, topReps: average, bestAt: at, sinceBest: 0, lastAt: at,
         deloadFrom: null, deloadStart: 0,
       };
       continue;
@@ -197,12 +205,16 @@ const replay = (sessions: PerformedSession[], prescribed: RepRange | null): Repl
     }
 
     const returning: boolean = state.deloadFrom !== null;
-    const improved: boolean = score > state.best;
+    const atTop: boolean = sameWeight(weight, state.top);
+    const heavier: boolean = !atTop && weight > state.top;
+    const improved: boolean = score > state.best || heavier || (atTop && average > state.topReps);
     state = {
       weight, reps, range,
       hits: verdict === 'hit' ? (continues ? state.hits : 0) + 1 : 0,
       misses: verdict === 'missed' ? (continues ? state.misses : 0) + 1 : 0,
       best: Math.max(score, state.best),
+      top: heavier ? weight : state.top,
+      topReps: heavier ? average : atTop ? Math.max(average, state.topReps) : state.topReps,
       bestAt: improved || returning ? at : state.bestAt,
       sinceBest: improved || returning ? 0 : state.sinceBest + 1,
       lastAt: at,
@@ -212,6 +224,19 @@ const replay = (sessions: PerformedSession[], prescribed: RepRange | null): Repl
   }
 
   return state;
+};
+
+/**
+ * The sessions that say something about the coming one. A plan often trains a lift twice
+ * a week, heavy for 6-10 and lighter for 8-12. Ten reps passes the first and not the
+ * second, so judged together neither day could ever pass twice running. Each range keeps
+ * its own count; sessions logged without a target belong to both.
+ */
+const relevantTo = (sessions: PerformedSession[], prescribed: RepRange | null): PerformedSession[] => {
+  if (!prescribed) return sessions;
+  const ranges = sessions.map((s) => parseRepRange(s.targetReps));
+  const same = (r: RepRange | null) => !!r && r.low === prescribed.low && r.high === prescribed.high;
+  return ranges.some(same) ? sessions.filter((_, i) => !ranges[i] || same(ranges[i])) : sessions;
 };
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -230,7 +255,7 @@ export const recommend = (
 ): Recommendation => {
   const now = options.now ?? Date.now();
   const prescribed = parseRepRange(options.prescribed);
-  const state = replay(sessions, prescribed);
+  const state = replay(relevantTo(sessions, prescribed), prescribed);
   const unitLabel = settings.unit === 'lbs' ? 'lb' : 'kg';
   const count = lift.timed ? 'seconds' : 'reps';
 
@@ -260,7 +285,9 @@ export const recommend = (
     change: Math.round((toDisplayWeight(weightKg, settings.unit) - shown) * 10) / 10,
   });
 
-  const daysAway = Math.floor((now - state.lastAt) / DAY_MS);
+  // Time away from the lift itself, whichever range it was last trained in.
+  const lastAt = Math.max(state.lastAt, ...sessions.filter((s) => s.sets.length > 0).map((s) => Date.parse(s.date)));
+  const daysAway = Math.floor((now - lastAt) / DAY_MS);
   if (daysAway >= LAYOFF_DAYS && loaded) {
     const from = state.deloadFrom ?? state.weight;
     return build('ease_in', lighter(from), range.low, `Ease back in at ${show(lighter(from))}`,

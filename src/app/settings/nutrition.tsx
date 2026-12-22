@@ -9,8 +9,7 @@ import { mutate } from '../../ui/useQuery';
 
 export default function NutritionTargets() {
   const router = useRouter();
-  const { user, preferences } = useProfile();
-  const stats = useStore((s) => s.latestStats)!;
+  const { user, stats, preferences } = useProfile();
   const [sex, setSex] = useState(preferences.sex);
   const [kcal, setKcal] = useState(preferences.kcalTarget ?? 0);
   const [protein, setProtein] = useState(preferences.proteinTarget ?? 0);

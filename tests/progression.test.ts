@@ -150,3 +150,37 @@ test('rep ranges parse', () => {
   assert.deepEqual(parseRepRange('5'), { low: 5, high: 5 });
   assert.equal(parseRepRange(''), null);
 });
+
+test('building reps after an increase is progress, even while the estimate is still lower', () => {
+  // 40 x 15 estimates 60 kg; 42.5 x 13 only just passes it, four sessions and 28 days later.
+  const climb = log([[0, 40, [15, 15, 15]], [4, 40, [15, 15, 15]], [11, 42.5, [10, 10, 10]], [18, 42.5, [11, 11, 11]], [25, 42.5, [12, 12, 12]], [28, 42.5, [12, 12, 13]]], '10-15');
+  const r = recommend(climb, upper, kg, at(30));
+  assert.equal(r.action, 'repeat');
+  assert.equal(r.plateau, false);
+  assert.equal(r.reps, 13);
+});
+
+test('a lifter who completes everything asked of them is never told to deload', () => {
+  const history: PerformedSession[] = [];
+  let next = { weight: 40, reps: 10 };
+  for (let i = 0; i < 60; i++) {
+    history.push(...log([[i * 4, next.weight, [next.reps, next.reps, next.reps]]], '10-15'));
+    const r = recommend(history, upper, kg, { ...at(i * 4 + 1), prescribed: '10-15' });
+    assert.ok(r.action === 'repeat' || r.action === 'increase', `session ${i}: ${r.action}`);
+    next = { weight: r.weightKg!, reps: r.reps };
+  }
+  assert.ok(next.weight >= 55);
+});
+
+test('a lift trained in two rep ranges progresses in each of them', () => {
+  const history: PerformedSession[] = [];
+  const top = new Map<string, number>();
+  for (let i = 0; i < 40; i++) {
+    const range = i % 2 ? '8-12' : '6-10';
+    const r = history.length ? recommend(history, upper, kg, { ...at(i * 3.5), prescribed: range }) : { action: 'repeat', weightKg: 40, reps: 6 };
+    assert.ok(r.action === 'repeat' || r.action === 'increase', `session ${i}: ${r.action}`);
+    top.set(range, r.weightKg!);
+    history.push(...log([[i * 3.5, r.weightKg!, [r.reps, r.reps, r.reps]]], range));
+  }
+  assert.ok(top.get('6-10')! >= 47.5 && top.get('8-12')! >= 45);
+});

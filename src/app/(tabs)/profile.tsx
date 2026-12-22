@@ -14,8 +14,7 @@ import { useQuery } from '../../ui/useQuery';
 
 export default function Profile() {
   const router = useRouter();
-  const { user, unit } = useProfile();
-  const stats = useStore((s) => s.latestStats)!;
+  const { user, stats, unit } = useProfile();
   const stale = useStore((s) => s.needsStatsUpdate);
   const workouts = useQuery(() => workoutDays(user.id).length);
   const records = useQuery(() => useStore.getState().getPersonalRecords().length);

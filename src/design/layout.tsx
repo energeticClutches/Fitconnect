@@ -181,7 +181,7 @@ export function Figures({ items }: { items: { label: string; value: string; unit
       {items.map((it, i) => (
         <View key={it.label} style={[s.figureCell, i > 0 && s.figureRule]} accessible accessibilityLabel={`${it.label}: ${it.value} ${it.unit ?? ''}`}>
           <View style={s.figureLine}>
-            <Txt v="figureLg" c={it.color} numberOfLines={1} adjustsFontSizeToFit>{it.value}</Txt>
+            <Txt v={items.length > 3 ? 'figure' : 'figureLg'} c={it.color} numberOfLines={1} adjustsFontSizeToFit>{it.value}</Txt>
             {it.unit ? <Txt v="caption" c="textMuted">{it.unit}</Txt> : null}
           </View>
           <Txt v="caption" c="textMuted" numberOfLines={2}>{it.label}</Txt>

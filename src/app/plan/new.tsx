@@ -45,7 +45,7 @@ export default function NewPlan() {
   }
   return (
     <Screen back title={preset?.name ?? 'Build a plan'} over={preset?.summary}
-      footer={<Btn title={presetDays ? 'See the plan' : `Choose ${preset!.days} days`} disabled={!validDays(input.weekdays) || !presetDays} onPress={() => setPreview(true)} />}>
+      footer={<Btn title={presetDays ? 'See the plan' : `Choose ${preset?.days} days`} disabled={!validDays(input.weekdays) || !presetDays} onPress={() => setPreview(true)} />}>
       {preset ? null : <GoalChoice value={input.goal} onChange={change} />}
       <DaysChoice value={input.weekdays} onChange={(weekdays) => change({ weekdays })} />
       <EquipmentChoice value={input.equipment} onChange={change} />

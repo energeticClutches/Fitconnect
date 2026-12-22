@@ -55,12 +55,14 @@ interface TapProps {
   hitSlop?: number;
 }
 
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
 /** Everything tappable: dims a touch when held, and says what it is to a screen reader. */
 export function Tap({ onPress, onLongPress, children, style, label, hint, role = 'button', state, disabled, buzz = 'none', hitSlop }: TapProps) {
   const [press] = useState(() => new Animated.Value(1));
   const to = (value: number) => Animated.timing(press, { toValue: value, duration: motion.fast, useNativeDriver: true }).start();
   return (
-    <Pressable
+    <AnimatedPressable
       onPress={onPress && (() => { haptic(buzz); onPress(); })}
       onLongPress={onLongPress && (() => { haptic('light'); onLongPress(); })}
       onPressIn={() => to(0.6)}
@@ -72,9 +74,10 @@ export function Tap({ onPress, onLongPress, children, style, label, hint, role =
       accessibilityLabel={label}
       accessibilityHint={hint}
       accessibilityState={{ disabled, ...state }}
+      style={[style, { opacity: press }]}
     >
-      <Animated.View style={[style, { opacity: press }]}>{children}</Animated.View>
-    </Pressable>
+      {children}
+    </AnimatedPressable>
   );
 }
 
