@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The FitConnect mark. Android draws notification icons from the shape alone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  android:width="24dp"
+  android:height="24dp"
+  android:viewportWidth="48"
+  android:viewportHeight="48">
+  <path android:fillColor="#FFFFFF" android:pathData="M10,5h8v38h-8z" />
+  <path android:fillColor="#FFFFFF" android:pathData="M21,5h19v11h-19z" />
+  <path android:fillColor="#FFFFFF" android:pathData="M21,20h12v9h-12z" />
+</vector>

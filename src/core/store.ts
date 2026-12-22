@@ -1,7 +1,7 @@
 import { AppState } from 'react-native';
 import { create } from 'zustand';
 import { getDatabase, initDatabase } from '../database/database';
-import { eraseEverything, readScheduleExceptions } from '../data/profile';
+import { eraseEverything, readScheduleExceptions, startedOn } from '../data/profile';
 import { DEFAULT_PREFERENCES, progressionSettings, readPreferences, writePreferences } from '../data/preferences';
 import type { Preferences } from '../data/preferences';
 import { recommendAll } from '../data/progression';
@@ -9,7 +9,7 @@ import { muscleSegments, compoundIsolationOf, primaryMuscleOf, secondaryMusclesO
 import { followedSuggestion } from './progression';
 import type { Recommendation } from './progression';
 import type { TrainingGoal, EquipmentAccess, PlanInput } from './programPlan';
-import { activatePlan, activeProgram, reschedulePlan } from '../data/programs';
+import { activatePlan, activeProgram, movePlannedSession, reschedulePlan } from '../data/programs';
 import { toDatabaseWeight, toDisplayWeight } from '../utils/unitConversion';
 import { toLocalDateStr, todayLocalStr, parseLocalDateStr, addDaysToDateStr } from '../utils/dateUtils';
 import { buildCalendarGrid, gridBounds } from './calendarLogic';
@@ -223,6 +223,16 @@ interface FitConnectStore {
  * do not each call getDailyStepMetrics() -- which runs two further queries -- purely
  * to read this one value. Footsteps polls those selectors every 15s while visible.
  */
+/** Tells the running step service about new body metrics or a new goal. */
+const refreshStepTracker = () => {
+  try {
+    if (StepTracker.hasPermission()) StepTracker.startTracking();
+    StepTracker.refreshWidget();
+  } catch {
+    // Not available on this device; the app's own numbers are already saved.
+  }
+};
+
 const readDailyStepGoal = (userId: number): number => {
   try {
     const stats = getDatabase().getFirstSync<any>(
@@ -571,11 +581,18 @@ export const useStore = create<FitConnectStore>((set, get) => ({
       latestStats: { age, weight, height, experience, loggedAt },
       needsStatsUpdate: false 
     });
+    refreshStepTracker();
   },
 
   logoutUser: () => {
     sessionWriter.cancel();
+    try {
+      StepTracker.stopTracking();
+    } catch {
+      // Nothing was running.
+    }
     eraseEverything();
+    refreshStepTracker();
 
     // Stop the elapsed timer too, otherwise the interval outlives the profile.
     const timerId = get().timerIntervalId;
@@ -659,6 +676,7 @@ export const useStore = create<FitConnectStore>((set, get) => ({
         WHERE id = (SELECT id FROM UserStats WHERE user_id = ? ORDER BY logged_at DESC LIMIT 1);`,
       [Math.round(steps), user.id]
     );
+    refreshStepTracker();
   },
 
   adoptPlan: (input, name) => {
@@ -980,6 +998,9 @@ export const useStore = create<FitConnectStore>((set, get) => ({
     // exercise, each committing separately -- which is the pause the user felt
     // on tapping Done. One commit also means a session can never be left half
     // written if the app dies mid-save.
+    // Done on another day than planned: the plan follows, so the day left behind becomes rest.
+    if (active.plannedId) movePlannedSession(active.plannedId, toLocalDateStr(new Date(endedAt ?? Date.now())));
+
     let sessionId = 0;
     // Accumulated inside the transaction, read by the completion screen after it.
     const prList: { exerciseName: string; weight: number; reps: number; isNew: boolean }[] = [];
@@ -1183,6 +1204,7 @@ export const useStore = create<FitConnectStore>((set, get) => ({
     const hasSession = (d: string) => trained.has(d);
 
     const exceptions = readScheduleExceptions();
+    const started = startedOn(user.id);
     const { current, longest } = computeStreak(todayStr, days, hasSession, STREAK_LOOKBACK_DAYS, exceptions);
     const week = buildWeekStrip({
       todayStr,
@@ -1190,7 +1212,7 @@ export const useStore = create<FitConnectStore>((set, get) => ({
       hasSession,
       ratingFor: (d) => ratings.get(d) ?? 0,
       exceptions,
-    });
+    }).map((d) => (d.status === 'missed' && d.date < started ? { ...d, status: 'rest' as const } : d));
 
     const { done, target } = weekProgress(week, days);
     const missedThisWeek = week.filter((d) => d.status === 'missed').length;
@@ -1260,6 +1282,8 @@ export const useStore = create<FitConnectStore>((set, get) => ({
       sessionsByDate: sessionMap,
       exceptions: readScheduleExceptions(),
     });
+    const started = startedOn(user.id);
+    for (const d of calendarGrid) if (d.status === 'missed' && d.date < started) d.status = 'rest';
 
     // 2. Range metrics, over the visible (non-muted) days only.
     let rangeTotalRating = 0;

@@ -1,30 +1,17 @@
 package expo.modules.fitconnectsteptracker
 
 import android.Manifest
+import android.app.AlarmManager
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
-import androidx.core.content.ContextCompat
+import android.provider.Settings
 import expo.modules.interfaces.permissions.Permissions
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 class FitconnectStepTrackerModule : Module() {
-
-  /**
-   * ACTIVITY_RECOGNITION is a runtime ("dangerous") permission from Android 10 (API 29).
-   * Declaring it in the manifest is not enough: without the grant, TYPE_STEP_COUNTER
-   * silently delivers no events, and from Android 14 starting a `health` foreground
-   * service without it throws a SecurityException that takes the app down.
-   */
-  private fun hasActivityRecognitionPermission(context: Context): Boolean {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return true
-    return ContextCompat.checkSelfPermission(
-      context,
-      Manifest.permission.ACTIVITY_RECOGNITION
-    ) == PackageManager.PERMISSION_GRANTED
-  }
 
   private fun startService(context: Context) {
     val serviceIntent = Intent(context, StepTrackingService::class.java)
@@ -40,7 +27,7 @@ class FitconnectStepTrackerModule : Module() {
 
     Function("hasPermission") {
       val context = appContext.reactContext ?: return@Function false
-      hasActivityRecognitionPermission(context)
+      StepPermission.granted(context)
     }
 
     AsyncFunction("requestPermissionAsync") { promise: expo.modules.kotlin.Promise ->
@@ -49,7 +36,7 @@ class FitconnectStepTrackerModule : Module() {
         promise.resolve(false)
         return@AsyncFunction
       }
-      if (hasActivityRecognitionPermission(context)) {
+      if (StepPermission.granted(context)) {
         promise.resolve(true)
         return@AsyncFunction
       }
@@ -68,7 +55,7 @@ class FitconnectStepTrackerModule : Module() {
         appContext.permissions,
         object : expo.modules.kotlin.Promise {
           override fun resolve(value: Any?) {
-            promise.resolve(hasActivityRecognitionPermission(context))
+            promise.resolve(StepPermission.granted(context))
           }
           override fun reject(code: String?, message: String?, cause: Throwable?) {
             promise.resolve(false)
@@ -85,7 +72,7 @@ class FitconnectStepTrackerModule : Module() {
      */
     Function("startTracking") {
       val context = appContext.reactContext ?: return@Function false
-      if (!hasActivityRecognitionPermission(context)) {
+      if (!StepPermission.granted(context)) {
         return@Function false
       }
       startService(context)
@@ -98,6 +85,28 @@ class FitconnectStepTrackerModule : Module() {
       appContext.reactContext?.let { context ->
         context.stopService(Intent(context, StepTrackingService::class.java))
       }
+    }
+
+    /** Whether the end-of-rest alert may fire on the second. Android 14 leaves this off for new installs. */
+    Function("canUseExactAlarms") {
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return@Function true
+      appContext.reactContext?.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() ?: false
+    }
+
+    /** Opens the system page where exact alarms are allowed for this app. */
+    Function("openExactAlarmSettings") {
+      val context = appContext.reactContext
+      if (context != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        context.startActivity(
+          Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+      }
+    }
+
+    /** Redraws the home-screen widget after the goal or the data changed inside the app. */
+    Function("refreshWidget") {
+      appContext.reactContext?.let { StepsWidget.refresh(it) }
     }
   }
 }

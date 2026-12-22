@@ -1,306 +1,96 @@
-import React, { useMemo } from 'react';
-import { Touchable } from '../../shared';
-import { View, Text, StyleSheet, ScrollView } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter, useLocalSearchParams } from 'expo-router';
-import { MaterialIcons } from '@expo/vector-icons';
+import React, { useState } from 'react';
+import { View } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Block, Btn, Empty, Field, Figures, IconBtn, Row, Screen, Section, Sheet, StepperRow, Tap, Txt, confirm, space, toast } from '../../design';
 import { useStore } from '../../core/store';
-import { Colors, Spacing, Typography, Rounded, Overlay } from '../../constants/theme';
-import { GlassCard } from '../../shared/GlassCard';
-import { toDisplayWeight } from '../../utils/unitConversion';
+import { isTimedExercise } from '../../core/timedExercises';
+import { deleteSession, updateSessionReview } from '../../data/analytics';
+import { syncReminders } from '../../data/reminders';
+import { getDatabase } from '../../database/database';
+import { clock, compact, dateText, plural, unitLabel, weightIn, weightText } from '../../utils/format';
+import { useProfile } from '../../ui/hooks';
+import { mutate, useQuery } from '../../ui/useQuery';
 
-export default function HistoryDetailScreen() {
+interface SetRow { id: number; set_index: number; weight: number; reps: number; is_completed: number; is_warmup: number; is_failure: number; is_drop: number; rpe: number | null }
+interface Detail { id: number; name: string; duration_seconds: number; volume: number; intensity_rating: number; notes: string | null; completed_at: string; exercises: { workout_exercise_id: number; exercise_id: number; name: string; target_reps: string | null; superset_group: number | null; sets: SetRow[] }[] }
+
+export default function WorkoutDetail() {
   const router = useRouter();
-  const { id } = useLocalSearchParams();
-  const getWorkoutDetails = useStore(state => state.getWorkoutDetails);
-  const user = useStore(state => state.user);
-  
-  // A completed workout is immutable, so this is a pure lookup keyed by id. Deriving
-  // it avoids mirroring the query result into state from an effect.
-  const details = useMemo(
-    () => (id ? getWorkoutDetails(Number(id)) : null),
-    [id, getWorkoutDetails]
-  );
+  const id = Number(useLocalSearchParams<{ id: string }>().id);
+  const { user, unit } = useProfile();
+  const w = useQuery(() => useStore.getState().getWorkoutDetails(id) as Detail | null, id);
+  const records = useQuery(() => new Set(getDatabase().getAllSync<{ exercise_id: number }>(
+    'SELECT exercise_id FROM PersonalRecord WHERE user_id = ? AND achieved_at = (SELECT completed_at FROM WorkoutSession WHERE id = ?);', [user.id, id]).map((r) => r.exercise_id)), id);
+  const [sheet, setSheet] = useState<'edit' | 'save' | null>(null);
+  const [name, setName] = useState('');
+  const [rating, setRating] = useState(0);
+  const [notes, setNotes] = useState('');
 
-  if (!details) {
-    return (
-      <SafeAreaView style={styles.safeArea}>
-        <View style={styles.topBar}>
-          <Touchable style={styles.backBtn} onPress={() => router.back()}>
-            <MaterialIcons name="arrow-back" size={24} color={Colors.primary} />
-          </Touchable>
-        </View>
-        <View style={styles.emptyContainer}>
-          <Text style={styles.emptyText}>Loading...</Text>
-        </View>
-      </SafeAreaView>
-    );
-  }
+  if (!w) return <Screen back title="Workout"><Section><Empty icon="history" title="This workout is gone" body="It was deleted, or replaced by a restored backup." action="See history" onAction={() => router.replace('/history')} /></Section></Screen>;
 
-  const date = new Date(details.completed_at);
-  const dateString = date.toLocaleDateString(undefined, { 
-    weekday: 'long', month: 'long', day: 'numeric',
-    hour: '2-digit', minute: '2-digit'
-  });
-  const mins = Math.floor((details.duration_seconds || 0) / 60);
+  const open = (which: 'edit' | 'save') => { setName(w.name); setRating(w.intensity_rating ?? 0); setNotes(w.notes ?? ''); setSheet(which); };
+  const save = () => {
+    if (sheet === 'edit') mutate(() => updateSessionReview(id, name.trim(), rating, notes.trim()));
+    else mutate(() => useStore.getState().saveSessionAsTemplate(id, name.trim()));
+    toast(sheet === 'edit' ? 'Workout updated.' : `${name.trim()} saved to your workouts.`);
+    setSheet(null);
+  };
+  const remove = async () => {
+    setSheet(null);
+    if (!(await confirm({ title: 'Delete this workout?', body: `${w.name} on ${dateText(w.completed_at)} and any records it set will be removed. This cannot be undone.`, confirm: 'Delete workout', danger: true }))) return;
+    router.back();
+    mutate(() => deleteSession(id));
+    void syncReminders();
+    toast('Workout deleted.');
+  };
+  const working = w.exercises.flatMap((e) => e.sets).filter((x) => x.is_completed && !x.is_warmup).length;
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <View style={styles.topBar}>
-        <Touchable style={styles.backBtn} onPress={() => router.back()}>
-          <MaterialIcons name="arrow-back" size={24} color={Colors.primary} />
-        </Touchable>
-        <Text style={styles.title}>Workout Details</Text>
-        <View style={{ width: 40 }} />
-      </View>
+    <Screen back title={w.name} over={dateText(w.completed_at)} actions={<IconBtn name="edit" label="Edit workout" onPress={() => open('edit')} />}
+      footer={<Btn title="Save as a workout to reuse" kind="plain" onPress={() => open('save')} />}>
+      <Section>
+        <Figures items={[
+          { label: 'minutes', value: String(Math.max(1, Math.round(w.duration_seconds / 60))) },
+          { label: 'working sets', value: String(working) },
+          { label: `${unitLabel(unit)} volume`, value: compact(weightIn(w.volume, unit)) },
+          ...(w.intensity_rating ? [{ label: 'effort of 10', value: String(w.intensity_rating) }] : []),
+        ]} />
+        {w.notes ? <Block><Txt>{w.notes}</Txt></Block> : null}
+      </Section>
+      {w.exercises.map((ex) => {
+        let n = 0;
+        const timed = isTimedExercise(ex.name);
+        return (
+          <Section key={ex.workout_exercise_id}>
+            <Row title={ex.name} detail={[ex.target_reps && `Target ${ex.target_reps.replace('-', ' to ')} ${timed ? 'seconds' : 'reps'}`, ex.superset_group && 'Superset', records.has(ex.exercise_id) && 'New record'].filter(Boolean).join('. ') || undefined}
+              detailColor={records.has(ex.exercise_id) ? 'targetText' : 'textMuted'} onPress={() => router.push(`/exercises/${ex.exercise_id}`)} />
+            <Block style={{ gap: space.xs }}>
+              {ex.sets.map((x) => {
+                if (!x.is_warmup) n++;
+                const kind = x.is_warmup ? 'Warm-up' : x.is_drop ? 'Drop set' : x.is_failure ? `Set ${n}, to failure` : `Set ${n}`;
+                return (
+                  <View key={x.id} style={{ flexDirection: 'row', alignItems: 'baseline', opacity: x.is_completed ? 1 : 0.6 }} accessible>
+                    <Txt v="small" c="textMuted" style={{ flex: 1 }}>{kind}{x.is_completed ? '' : ', not done'}{x.rpe ? `, RPE ${x.rpe}` : ''}</Txt>
+                    <Txt v="figure">{timed ? clock(x.reps) : x.weight > 0 ? `${weightText(x.weight, unit)} × ${x.reps}` : plural(x.reps, 'rep')}</Txt>
+                  </View>
+                );
+              })}
+            </Block>
+          </Section>
+        );
+      })}
+      <Tap onPress={() => void remove()} label="Delete workout" style={{ minHeight: 48, justifyContent: 'center', alignItems: 'center' }}><Txt v="bodyStrong" c="danger">Delete workout</Txt></Tap>
 
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        {/* Session Summary */}
-        <View style={styles.headerSection}>
-          <Text style={styles.workoutName}>{details.name}</Text>
-          <Text style={styles.workoutDate}>{dateString}</Text>
-          
-          <View style={styles.statsGrid}>
-            <View style={styles.statBox}>
-              <MaterialIcons name="timer" size={20} color={Colors.primary} />
-              <View style={styles.statTextGroup}>
-                <Text style={styles.statValue}>{mins}m</Text>
-                <Text style={styles.statLabel}>Time</Text>
-              </View>
-            </View>
-            <View style={styles.statBox}>
-              <MaterialIcons name="fitness-center" size={20} color={Colors.primary} />
-              <View style={styles.statTextGroup}>
-                <Text style={styles.statValue}>{toDisplayWeight(details.volume, user?.weightUnit)} {user?.weightUnit}</Text>
-                <Text style={styles.statLabel}>Volume</Text>
-              </View>
-            </View>
-          </View>
-        </View>
-
-        {/* Exercises */}
-        <Text style={styles.sectionTitle}>Exercises</Text>
-        
-        {details.exercises?.map((exercise: any) => (
-          <GlassCard key={exercise.workout_exercise_id} style={styles.exerciseCard}>
-            {/* The exercise name is the way into its progression chart. A logged
-                session is the moment the user is most likely to wonder how this
-                lift is trending, so the entry point belongs here. */}
-            <Touchable
-              haptic="selection"
-              onPress={() =>
-                router.push({
-                  pathname: '/exercise/[id]',
-                  params: { id: String(exercise.exercise_id) },
-                })
-              }
-              style={styles.exerciseHeader}
-              accessibilityLabel={`View progress for ${exercise.name}`}
-            >
-              <Text style={styles.exerciseName}>{exercise.name}</Text>
-              <MaterialIcons name="show-chart" size={18} color={Colors.primary} />
-            </Touchable>
-
-            {/* Sets Header */}
-            <View style={styles.setHeaderRow}>
-              <Text style={styles.setColHeader}>Set</Text>
-              <Text style={styles.setColHeaderWeight}>{user?.weightUnit || 'kg'}</Text>
-              <Text style={styles.setColHeaderReps}>Reps</Text>
-              <View style={styles.setColHeaderIcon} />
-            </View>
-
-            {/* Sets List */}
-            {exercise.sets?.map((set: any, idx: number) => (
-              <View key={set.id} style={[styles.setRow, set.is_completed ? styles.setRowCompleted : {}]}>
-                {/* Warm-ups are marked because they are excluded from the volume
-                    figure above; without the marker that total looks wrong. */}
-                <View style={styles.setColIndex}>
-                  <Text style={[styles.setText, set.is_warmup ? styles.setTextWarmup : null]}>
-                    {set.is_warmup ? 'W' : idx + 1}
-                  </Text>
-                </View>
-                <View style={styles.setColWeight}>
-                  <Text style={styles.setText}>{toDisplayWeight(set.weight, user?.weightUnit)}</Text>
-                </View>
-                <View style={styles.setColReps}>
-                  <Text style={styles.setText}>{set.reps}</Text>
-                </View>
-                <View style={styles.setColIcon}>
-                  {set.is_completed ? (
-                    <MaterialIcons name="check" size={16} color={Colors.primary} />
-                  ) : null}
-                </View>
-              </View>
-            ))}
-          </GlassCard>
-        ))}
-        
-        <View style={{height: 40}}/>
-      </ScrollView>
-    </SafeAreaView>
+      <Sheet visible={sheet !== null} onClose={() => setSheet(null)} title={sheet === 'edit' ? 'Edit workout' : 'Save as a workout'} footer={<Btn title="Save" disabled={!name.trim()} onPress={save} />}>
+        <Field label="Name" value={name} onChangeText={setName} maxLength={40} />
+        {sheet === 'edit' ? (
+          <>
+            <StepperRow label="Effort" detail="0 leaves it unrated" value={rating} min={0} max={10} onChange={setRating} />
+            <Field label="Notes" value={notes} onChangeText={setNotes} multiline maxLength={500} />
+            <Txt v="small" c="textMuted">Logged sets are kept as they were, because your records and suggested weights come from them.</Txt>
+          </>
+        ) : null}
+      </Sheet>
+    </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: Spacing.marginMobile,
-    paddingVertical: Spacing.sm,
-  },
-  backBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: Overlay.fill,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  title: {
-    ...Typography.headlineMd,
-    color: Colors.text,
-  },
-  scrollContent: {
-    padding: Spacing.marginMobile,
-    paddingBottom: Spacing.xl,
-  },
-  emptyContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emptyText: {
-    ...Typography.bodyLg,
-    color: Colors.textSecondary,
-  },
-  headerSection: {
-    marginBottom: Spacing.xl,
-    alignItems: 'center',
-  },
-  workoutName: {
-    ...Typography.displayLg,
-    fontSize: 32,
-    color: Colors.text,
-    textAlign: 'center',
-    marginBottom: Spacing.xs,
-  },
-  workoutDate: {
-    ...Typography.bodyLg,
-    color: Colors.textSecondary,
-    marginBottom: Spacing.md,
-  },
-  statsGrid: {
-    flexDirection: 'row',
-    gap: Spacing.md,
-    marginTop: Spacing.sm,
-  },
-  statBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Overlay.fill,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    borderRadius: Rounded.md,
-    gap: Spacing.sm,
-    minWidth: 120,
-  },
-  statTextGroup: {
-    flexDirection: 'column',
-  },
-  statValue: {
-    ...Typography.titleLg,
-    color: Colors.text,
-  },
-  statLabel: {
-    ...Typography.labelMd,
-    color: Colors.textSecondary,
-  },
-  sectionTitle: {
-    ...Typography.titleLg,
-    color: Colors.text,
-    marginBottom: Spacing.md,
-  },
-  exerciseCard: {
-    padding: 0,
-    marginBottom: Spacing.md,
-    overflow: 'hidden',
-  },
-  exerciseHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: Spacing.md,
-    backgroundColor: Overlay.fill,
-    borderBottomWidth: 1,
-    borderBottomColor: Overlay.fill,
-  },
-  setTextWarmup: {
-    color: Colors.warning,
-  },
-  exerciseName: {
-    ...Typography.titleMd,
-    color: Colors.text,
-  },
-  setHeaderRow: {
-    flexDirection: 'row',
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: Overlay.fill,
-  },
-  setColHeader: {
-    flex: 1,
-    ...Typography.labelMd,
-    color: Colors.textSecondary,
-    textAlign: 'center',
-  },
-  setColHeaderWeight: {
-    flex: 2,
-    ...Typography.labelMd,
-    color: Colors.textSecondary,
-    textAlign: 'center',
-  },
-  setColHeaderReps: {
-    flex: 2,
-    ...Typography.labelMd,
-    color: Colors.textSecondary,
-    textAlign: 'center',
-  },
-  setColHeaderIcon: {
-    flex: 1,
-  },
-  setRow: {
-    flexDirection: 'row',
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    alignItems: 'center',
-  },
-  setRowCompleted: {
-    backgroundColor: Overlay.primaryFaint,
-  },
-  setColIndex: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  setColWeight: {
-    flex: 2,
-    alignItems: 'center',
-  },
-  setColReps: {
-    flex: 2,
-    alignItems: 'center',
-  },
-  setColIcon: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  setText: {
-    ...Typography.bodyMd,
-    color: Colors.text,
-  },
-});

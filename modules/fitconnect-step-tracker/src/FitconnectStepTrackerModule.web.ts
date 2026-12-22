@@ -20,6 +20,11 @@ class FitconnectStepTrackerModule extends NativeModule<StepTrackerEvents> {
     return false;
   }
   stopTracking(): void {}
+  canUseExactAlarms(): boolean {
+    return true;
+  }
+  openExactAlarmSettings(): void {}
+  refreshWidget(): void {}
 }
 
 export default registerWebModule(FitconnectStepTrackerModule, 'FitconnectStepTrackerModule');

@@ -1,93 +1,100 @@
-import React, { useEffect } from 'react';
-import { Colors, Motion } from '../constants/theme';
+import React, { useEffect, useState } from 'react';
+import { View } from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { View } from 'react-native';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { useFonts, Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, Inter_900Black } from '@expo-google-fonts/inter';
 import * as SplashScreen from 'expo-splash-screen';
+import { useFonts } from 'expo-font';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SofiaSans_400Regular } from '@expo-google-fonts/sofia-sans/400Regular';
+import { SofiaSans_500Medium } from '@expo-google-fonts/sofia-sans/500Medium';
+import { SofiaSans_600SemiBold } from '@expo-google-fonts/sofia-sans/600SemiBold';
+import { SofiaSans_700Bold } from '@expo-google-fonts/sofia-sans/700Bold';
+import { SofiaSansExtraCondensed_700Bold } from '@expo-google-fonts/sofia-sans-extra-condensed/700Bold';
+import { SofiaSansExtraCondensed_800ExtraBold } from '@expo-google-fonts/sofia-sans-extra-condensed/800ExtraBold';
+import { useStore } from '../core/store';
 import { configureRestNotifications } from '../core/restNotifications';
+import { syncReminders } from '../data/reminders';
+import { Btn, OverlayHost, ThemeProvider, Txt, font, space, useTheme } from '../design';
+import { AppLock } from '../ui/AppLock';
 
 SplashScreen.preventAutoHideAsync();
 
+/** Opens the database and loads the profile. The splash stays up for exactly this long. */
+const boot = (): boolean => {
+  try {
+    useStore.getState().bootstrap();
+    return true;
+  } catch (e) {
+    console.error('FitConnect could not open its database', e);
+    return false;
+  }
+};
+
 export default function RootLayout() {
+  const [ready, setReady] = useState(boot);
   const [fontsLoaded, fontError] = useFonts({
-    'Inter-Regular': Inter_400Regular,
-    'Inter-Medium': Inter_500Medium,
-    'Inter-SemiBold': Inter_600SemiBold,
-    'Inter-Bold': Inter_700Bold,
-    // Referenced by the hero metrics (step count, session totals). Without it the
-    // heaviest numerals in the app silently fell back to the system face.
-    'Inter-Black': Inter_900Black,
+    [font.regular]: SofiaSans_400Regular,
+    [font.medium]: SofiaSans_500Medium,
+    [font.semibold]: SofiaSans_600SemiBold,
+    [font.bold]: SofiaSans_700Bold,
+    [font.figure]: SofiaSansExtraCondensed_700Bold,
+    [font.figureHeavy]: SofiaSansExtraCondensed_800ExtraBold,
   });
+  const painted = fontsLoaded || !!fontError;
 
   useEffect(() => {
-    if (fontsLoaded || fontError) {
-      SplashScreen.hideAsync();
-    }
-  }, [fontsLoaded, fontError]);
+    if (painted) void SplashScreen.hideAsync();
+  }, [painted]);
 
-  // The handler and the Android channel must exist before any rest alert can be
-  // scheduled. Permission is not requested here -- that happens when the user
-  // first starts a rest period, where the prompt has visible context.
   useEffect(() => {
     void configureRestNotifications();
+    void syncReminders();
   }, []);
 
-  if (!fontsLoaded && !fontError) {
-    return null;
-  }
-
+  if (!painted) return null;
   return (
     <SafeAreaProvider>
-      <View style={{ flex: 1, backgroundColor: Colors.background }}>
-      <StatusBar style="light" />
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          contentStyle: { backgroundColor: Colors.background },
-          // One transition for the whole app. Leaving this to the platform
-          // default meant pushes and modals each animated differently depending
-          // on OS version, which is the kind of inconsistency that reads as
-          // unfinished even when no single screen looks wrong.
-          animation: 'slide_from_right',
-          animationDuration: Motion.duration.base,
-          // Pure black on both sides of the transition: without this the
-          // navigator flashes its own light background between screens.
-          navigationBarColor: Colors.background,
-        }}
-      >
-        {/* Splash screen is index.tsx, shown first. It hands off to the app
-            rather than being navigated to, so it fades instead of sliding. */}
-        <Stack.Screen name="index" options={{ animation: 'fade' }} />
-        
-        {/* Auth profile initialization screen */}
-        <Stack.Screen name="auth" options={{ gestureEnabled: false, animation: 'fade' }} />
-        
-        {/* Main Tab bar workspace */}
-        <Stack.Screen name="(tabs)" options={{ gestureEnabled: false, animation: 'fade' }} />
-        
-        {/* Active workout logging screen */}
-        <Stack.Screen name="active-session" options={{ gestureEnabled: false }} />
-        
-        {/* Completion celebration screen. Arrives from below like a reward
-            rather than sliding in like another page in a stack. */}
-        <Stack.Screen
-          name="completion"
-          options={{ gestureEnabled: false, animation: 'slide_from_bottom' }}
-        />
-
-        {/* Smart Workout Builder screens */}
-        <Stack.Screen
-          name="workout-builder"
-          options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
-        />
-        <Stack.Screen
-          name="generated-workout"
-          options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
-        />
-      </Stack>
-      </View>
+      <ThemeProvider>
+        {ready ? <App /> : <BootFailed onRetry={() => setReady(boot())} />}
+      </ThemeProvider>
     </SafeAreaProvider>
+  );
+}
+
+function App() {
+  const { c, dark } = useTheme();
+  const hasProfile = useStore((s) => !!s.user && !!s.latestStats);
+  return (
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
+      <StatusBar style={dark ? 'light' : 'dark'} />
+      <AppLock>
+        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg }, animation: 'slide_from_right', animationDuration: 220 }}>
+          <Stack.Screen name="index" options={{ animation: 'none' }} />
+          <Stack.Protected guard={!hasProfile}>
+            <Stack.Screen name="onboarding" options={{ gestureEnabled: false, animation: 'fade' }} />
+          </Stack.Protected>
+          <Stack.Protected guard={hasProfile}>
+            <Stack.Screen name="(tabs)" options={{ gestureEnabled: false, animation: 'fade' }} />
+            <Stack.Screen name="workout" options={{ animation: 'slide_from_bottom' }} />
+            <Stack.Screen name="summary" options={{ gestureEnabled: false, animation: 'slide_from_bottom' }} />
+            <Stack.Screen name="builder" options={{ animation: 'slide_from_bottom' }} />
+            <Stack.Screen name="exercises/new" options={{ animation: 'slide_from_bottom' }} />
+          </Stack.Protected>
+        </Stack>
+      </AppLock>
+      <OverlayHost />
+    </View>
+  );
+}
+
+/** Reached only if SQLite cannot be opened. Nothing is reset or deleted. */
+function BootFailed({ onRetry }: { onRetry: () => void }) {
+  const { c } = useTheme();
+  return (
+    <View style={{ flex: 1, backgroundColor: c.bg, justifyContent: 'center', padding: space.xl, gap: space.md }}>
+      <Txt v="title">Your data could not be opened</Txt>
+      <Txt c="textMuted">Nothing has been deleted. This is usually a full phone: free some storage, then try again.</Txt>
+      <Btn title="Try again" onPress={onRetry} />
+    </View>
   );
 }

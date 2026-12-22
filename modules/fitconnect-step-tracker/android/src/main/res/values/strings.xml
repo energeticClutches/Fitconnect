@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="fitconnect_widget_name">Steps today</string>
+  <string name="fitconnect_widget_description">Your steps today against your daily goal.</string>
+  <string name="fitconnect_widget_goal">of %1$s steps</string>
+  <string name="fitconnect_widget_reached">Goal of %1$s reached</string>
+  <string name="fitconnect_widget_off">Tap to turn on step counting</string>
+  <string name="fitconnect_steps_channel">Step counting</string>
+  <string name="fitconnect_steps_channel_description">Shown while FitConnect counts your steps in the background.</string>
+  <string name="fitconnect_steps_title">%1$s steps today</string>
+  <string name="fitconnect_steps_goal">Goal %1$s</string>
+</resources>

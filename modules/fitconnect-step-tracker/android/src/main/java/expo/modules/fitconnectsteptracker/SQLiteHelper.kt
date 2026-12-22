@@ -24,6 +24,9 @@ class SQLiteHelper(private val context: Context) {
 
     private var db: SQLiteDatabase? = null
 
+    /** Whether StepEvents has its `steps` column. The JS layer adds it on the first launch after an update. */
+    private var countsPerEvent = false
+
     private fun databaseFile(): File = File(context.filesDir, "SQLite/fitconnect.db")
 
     /** Returns an open, writable connection, or null if the JS layer has not created the DB yet. */
@@ -47,6 +50,47 @@ class SQLiteHelper(private val context: Context) {
     fun close() {
         try { db?.close() } catch (_: Exception) {}
         db = null
+        countsPerEvent = false
+    }
+
+    private fun insertEvent(database: SQLiteDatabase, stepCount: Int, confidence: Int, source: String, activityType: String) {
+        // This service can start at boot, before the updated app has migrated its tables.
+        if (!countsPerEvent) {
+            countsPerEvent = database.rawQuery("PRAGMA table_info(StepEvents)", null).use { cursor ->
+                generateSequence { if (cursor.moveToNext()) cursor.getString(1) else null }.any { it == "steps" }
+            }
+        }
+        if (countsPerEvent) {
+            database.execSQL(
+                "INSERT INTO StepEvents (confidence, sensor_source, activity_type, steps) VALUES (?, ?, ?, ?)",
+                arrayOf<Any>(confidence, source, activityType, stepCount)
+            )
+        } else {
+            database.execSQL(
+                "INSERT INTO StepEvents (confidence, sensor_source, activity_type) VALUES (?, ?, ?)",
+                arrayOf<Any>(confidence, source, activityType)
+            )
+        }
+    }
+
+    /** Today's steps and the current goal, or an empty day while the app has never been set up. */
+    fun today(): StepsToday {
+        val database = openDatabase() ?: return StepsToday(0, DEFAULT_GOAL)
+        return try {
+            val steps = readInt(database, "SELECT steps FROM DailySteps WHERE date = date('now', 'localtime')") ?: 0
+            val goal = readInt(database, "SELECT daily_step_goal FROM UserStats ORDER BY logged_at DESC LIMIT 1") ?: DEFAULT_GOAL
+            StepsToday(steps, if (goal > 0) goal else DEFAULT_GOAL)
+        } catch (e: Exception) {
+            Log.e("FitConnectNative", "Could not read today's steps: ${e.message}")
+            StepsToday(0, DEFAULT_GOAL)
+        }
+    }
+
+    private fun readInt(database: SQLiteDatabase, sql: String): Int? =
+        database.rawQuery(sql, null).use { if (it.moveToFirst() && !it.isNull(0)) it.getInt(0) else null }
+
+    private companion object {
+        const val DEFAULT_GOAL = 10_000
     }
 
     /**
@@ -62,14 +106,7 @@ class SQLiteHelper(private val context: Context) {
         try {
             database.beginTransaction()
 
-            val stmt = database.compileStatement(
-                "INSERT INTO StepEvents (confidence, sensor_source, activity_type) VALUES (?, ?, ?)"
-            )
-            stmt.bindLong(1, confidence.toLong())
-            stmt.bindString(2, source)
-            stmt.bindString(3, activityType)
-            stmt.executeInsert()
-            stmt.close()
+            insertEvent(database, stepCount, confidence, source, activityType)
 
             // DailySteps is keyed by the LOCAL calendar day, matching what the JS
             // layer queries with. Do not switch this to UTC.
@@ -137,14 +174,7 @@ class SQLiteHelper(private val context: Context) {
     fun logRejectedSample(confidence: Int, source: String, activityType: String) {
         val database = openDatabase() ?: return
         try {
-            val stmt = database.compileStatement(
-                "INSERT INTO StepEvents (confidence, sensor_source, activity_type) VALUES (?, ?, ?)"
-            )
-            stmt.bindLong(1, confidence.toLong())
-            stmt.bindString(2, source)
-            stmt.bindString(3, activityType)
-            stmt.executeInsert()
-            stmt.close()
+            insertEvent(database, 0, confidence, source, activityType)
         } catch (e: Exception) {
             Log.e("FitConnectNative", "Error logging rejected sample: ${e.message}")
         }

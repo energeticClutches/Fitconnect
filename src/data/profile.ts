@@ -43,3 +43,13 @@ export const bodyweightHistory = (userId: number): { date: string; weight: numbe
       ORDER BY logged_at ASC;`,
     [userId],
   );
+
+/**
+ * The day the user started: registration, or the first logged session if that is older.
+ * Training days before it were never missed, whatever the weekly schedule says.
+ */
+export const startedOn = (userId: number): string =>
+  getDatabase().getFirstSync<{ d: string | null }>(
+    `SELECT MIN(d) AS d FROM (
+       SELECT date(created_at, 'localtime') AS d FROM User WHERE id = ?
+       UNION ALL SELECT date(MIN(completed_at), 'localtime') FROM WorkoutSession WHERE user_id = ?);`, [userId, userId])?.d ?? '';

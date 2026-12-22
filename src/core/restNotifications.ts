@@ -80,11 +80,11 @@ export const scheduleRestEnd = async (seconds: number): Promise<string | null> =
         title: 'Rest over',
         body: 'Next set is ready.',
         sound: true,
-        ...(Platform.OS === 'android' ? { channelId: CHANNEL_ID } : {}),
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
         seconds,
+        channelId: CHANNEL_ID,
       },
     });
   } catch {

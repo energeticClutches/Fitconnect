@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Same values as src/design/tokens.ts. -->
+<resources>
+  <color name="fitconnect_widget_surface">#151A22</color>
+  <color name="fitconnect_widget_text">#F1F4F8</color>
+  <color name="fitconnect_widget_muted">#A9B4C3</color>
+  <color name="fitconnect_widget_track">#262E3A</color>
+  <color name="fitconnect_widget_fill">#8FABFF</color>
+</resources>

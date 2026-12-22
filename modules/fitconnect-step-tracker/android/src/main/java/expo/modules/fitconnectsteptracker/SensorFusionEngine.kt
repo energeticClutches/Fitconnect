@@ -7,7 +7,11 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.SystemClock
 
-class SensorFusionEngine(private val context: Context, private val dbHelper: SQLiteHelper) : SensorEventListener {
+class SensorFusionEngine(
+    context: Context,
+    private val dbHelper: SQLiteHelper,
+    private val onStepsRecorded: () -> Unit
+) : SensorEventListener {
 
     private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
     private val stepCounter = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
@@ -141,6 +145,7 @@ class SensorFusionEngine(private val context: Context, private val dbHelper: SQL
         val caloriesPerStep = calculateCalorieBurn(cadence, strideMeters)
 
         dbHelper.updateSessionDistanceAndCalories(strideMeters * newSteps, caloriesPerStep * newSteps)
+        onStepsRecorded()
     }
 
     private fun classifyActivity(cadence: Int): String {

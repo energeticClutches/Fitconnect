@@ -8,6 +8,11 @@ declare class FitconnectStepTrackerModule extends NativeModule {
   /** Starts the background service. Returns false when the permission is missing. */
   startTracking(): boolean;
   stopTracking(): void;
+  /** Whether a rest alert may fire on the second (always true below Android 12). */
+  canUseExactAlarms(): boolean;
+  openExactAlarmSettings(): void;
+  /** Redraws the home-screen widget after the goal or data changed in the app. */
+  refreshWidget(): void;
 }
 
 // The module is Android only. Elsewhere the app must still start, so the missing
@@ -17,6 +22,9 @@ const unavailable = {
   requestPermissionAsync: async () => false,
   startTracking: () => false,
   stopTracking: () => {},
+  canUseExactAlarms: () => true,
+  openExactAlarmSettings: () => {},
+  refreshWidget: () => {},
 } as unknown as FitconnectStepTrackerModule;
 
 export default requireOptionalNativeModule<FitconnectStepTrackerModule>('FitconnectStepTracker') ?? unavailable;

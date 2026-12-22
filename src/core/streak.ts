@@ -192,3 +192,13 @@ export const streakMessage = (params: {
   if (done >= target && target > 0) return 'Week complete, every session done';
   return `${done} of ${target} sessions this week`;
 };
+
+/** One line about this week for the Today screen. Knows a rest day from an open training day. */
+export const weekLine = (w: { week: WeekDay[]; current: number; done: number; target: number; missedThisWeek: number }, today: string, isScheduled: IsScheduled): string => {
+  const trainedToday = w.week.some((d) => d.date === today && d.status === 'done');
+  const count = `${w.done} of ${w.target} workouts this week`;
+  if (w.done >= w.target && w.target > 0) return `All ${w.target} workouts done this week.`;
+  if (trainedToday) return `${count}.`;
+  if (!isScheduled(today)) return w.done || w.missedThisWeek ? `${count}. Today is a rest day.` : 'Today is a rest day.';
+  return w.done || w.missedThisWeek ? `${count}. Today is a training day.` : w.current > 0 ? 'Today is a training day.' : 'Finish today’s workout to start a streak.';
+};
