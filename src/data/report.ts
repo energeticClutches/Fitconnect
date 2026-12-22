@@ -2,10 +2,11 @@
 import { dailyTotals, mainLifts, muscleLoads, strengthChange, weeklyTotals } from './analytics';
 import { getDatabase } from '../database/database';
 import { addDaysToDateStr, parseLocalDateStr, todayLocalStr } from '../utils/dateUtils';
+import { MONTHS } from '../utils/format';
 import { toDisplayWeight } from '../utils/unitConversion';
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-const day = (d: string) => parseLocalDateStr(d.slice(0, 10)).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+const day = (d: string) => { const x = parseLocalDateStr(d.slice(0, 10)); return `${x.getDate()} ${MONTHS[x.getMonth()].slice(0, 3)} ${x.getFullYear()}`; };
 
 export const trainingReportHtml = (p: {
   userId: number; name: string; unit: string; goal: string | null; days?: number;
@@ -51,7 +52,7 @@ export const trainingReportHtml = (p: {
   <div class="dates"><span>Week of ${day(weeks[0].start)}</span><span>Peak ${Math.round(w(peak === 1 ? 0 : peak)).toLocaleString()} ${unit}</span><span>This week</span></div>
   <h2>Main lifts</h2>${lifts.length ? `<table><tr><th>Exercise</th><th class="n">Sessions</th><th class="n">Heaviest</th><th class="n">Est. 1RM, first</th><th class="n">Est. 1RM, latest</th></tr>
   ${lifts.map((l) => `<tr><td>${esc(l.name)}</td><td class="n">${l.sessions}</td><td class="n">${w(l.top)} ${unit}</td><td class="n">${w(l.first)}</td><td class="n">${w(l.last)}</td></tr>`).join('')}</table>` : '<p>No loaded lifts in this period.</p>'}
-  <h2>Sets per muscle</h2>${muscles.length ? `<table><tr><th>Muscle</th><th class="n">Working sets</th><th class="n">Days trained</th></tr>
+  <h2>Sets per muscle</h2>${muscles.length ? `<table><tr><th>Muscle</th><th class="n">Working sets</th><th class="n">Days as main muscle</th></tr>
   ${muscles.map((m) => `<tr><td>${esc(m.muscle)}</td><td class="n">${m.sets}</td><td class="n">${m.days}</td></tr>`).join('')}</table><p>Secondary muscles count as half a set.</p>` : '<p>No sets in this period.</p>'}
   <h2>Standing records</h2>${p.records.length ? `<table><tr><th>Exercise</th><th class="n">Best set</th><th class="n">Date</th></tr>
   ${p.records.slice(0, 20).map((r) => `<tr><td>${esc(r.exercise_name)}</td><td class="n">${w(r.weight)} ${unit} x ${r.reps}</td><td class="n">${day(r.achieved_at)}</td></tr>`).join('')}</table>` : '<p>No records yet.</p>'}

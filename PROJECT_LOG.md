@@ -716,3 +716,35 @@ one. The flame is the only animated element on Home.
 
 Gate: typecheck clean, 0 ESLint problems, 103/103 JS tests, Gradle
 `assembleDebug` successful, no runtime errors.
+
+---
+
+### Session 20: production rebuild (22 December 2026)
+
+Every screen was rebuilt on one design system. The workout logic, the 115 exercises and existing data were kept, and the AI coach, community, trainer chat, login and subscriptions were left for the online phase, with no placeholders.
+
+**New**
+
+- Progression engine, four-week plans, six programmes, missed-session handling, moving and skipping sessions.
+- Meal planner with foods, targets and a shopping list; personal challenges and milestones; reminders; app lock.
+- Backup and restore, CSV and PDF export, erase everything, light theme, tablet widths.
+- Instructions for all 115 exercises, custom exercises, filters, saved-workout editor.
+- Android home-screen steps widget, live step count in the tracking notification, new icon and splash.
+- Schema version 2: planning, nutrition, challenges, preferences, and change tracking for a later sync.
+
+**Fixed**
+
+- `StepEvents` never stored how many steps an event held, so the hourly step chart could not be right.
+- The rest alert named its notification channel in the wrong place, so Android used the default one.
+- The step module's config plugin added its service again on every prebuild. It is now an ordinary library manifest.
+- Ticking an empty set logged last session's numbers. It now logs today's target.
+
+**Found by simulating 16 weeks of training**
+
+- A lifter adding a rep every session after a weight increase was told to deload, because the estimate takes several sessions to pass the old best.
+- A lift planned in two rep ranges could never move up: each day reset the other's count.
+
+**Removed**
+
+- Unused template images, one-off patch scripts, old components and the plate calculator's leftovers.
+

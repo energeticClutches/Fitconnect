@@ -1,82 +1,48 @@
-# Fitconnect Architecture Document
+# FitConnect architecture
 
-This document outlines the current architecture, data flow, and file structure of the Fitconnect application.
-
-## 1. High-Level Architecture
-
-Fitconnect is built as a **local-first** offline fitness tracking application. It utilizes **React Native** with **Expo Router** for UI and navigation, **Zustand** for global state management, and **SQLite** for local data persistence.
-
-```mermaid
-graph TD
-    UI[UI Components / Screens] --> Z[Zustand Store]
-    Z --> DB[(SQLite Database)]
-    DB --> Z
-    Z --> UI
-```
-
-## 2. Directory Structure
-
-The application is structured into domain-specific folders within `src/`:
+## Shape
 
 ```
-src/
-├── app/                  # Expo Router screens and navigation
-│   ├── (tabs)/           # Main tabbed navigation (Dashboard, Templates, Settings, etc.)
-│   ├── _layout.tsx       # Root layout and provider configuration
-│   ├── index.tsx         # Splash / Onboarding / Entry point
-│   ├── auth.tsx          # Authentication & Pin Code screen
-│   ├── active-session.tsx# Core active workout tracking screen
-│   ├── completion.tsx    # Workout summary and metrics screen
-│   └── plate-calculator.tsx # Utility screen
-├── core/                 # Global state management
-│   └── store.ts          # Zustand store definitions and actions
-├── database/             # Persistence layer
-│   └── database.ts       # SQLite schema definitions and queries
-├── shared/               # Reusable UI components
-│   ├── Button.tsx
-│   ├── GlassCard.tsx
-│   └── Input.tsx
-├── components/           # Larger feature components
-│   └── ui/
-│       └── WorkoutQualityDashboard.tsx # Advanced calendar & metrics UI
-└── constants/            # Design system and configuration
-    └── theme.ts          # "Kinetic Noir" styling tokens (Colors, Spacing, Typography)
+src/app       Screens and navigation (Expo Router). No SQL, no raw colours.
+src/ui        Pieces shared by screens that know about training data.
+src/design    Design system: tokens, theme, type, inputs, overlays, charts. Knows nothing about training.
+src/core      Rules as plain functions, plus the Zustand store that runs a live workout.
+src/data      Reads and writes, one file per subject.
+src/database  Schema, migrations, exercise catalogue and foods.
+modules/fitconnect-step-tracker   Android service, sensor logic and home-screen widget (Kotlin).
 ```
 
-## 3. Core Components
+SQLite is the only source of truth. The store holds the profile, preferences and the workout in progress; everything else is read from the database when a screen shows it. `useQuery` (src/ui/useQuery.ts) caches a read until the database changes, and `mutate` runs a write and refreshes what is on screen.
 
-### Data Layer (`src/database/database.ts`)
-The persistence layer uses `expo-sqlite/sync` to maintain local records. It defines the schema for:
-- `User`: Profile settings, biometric toggles, weight unit, and `scheduled_workout_days` (JSON string array) for workout calendar logic.
-- `WorkoutSession`: Log of completed workouts with duration and volume metrics.
-- `WorkoutExercise` & `ExerciseSet`: Junction tables tracking the exact sets, reps, and weight lifted in a session.
-- `Exercise`: Master list of default and custom exercises.
-- `PersonalRecord`: Tracks the maximum weight lifted for specific exercises.
+## Data that must survive
 
-### State Management (`src/core/store.ts`)
-Zustand is used to manage transient state (like an ongoing active session) and to abstract database operations. 
-- **Active Session State:** Tracks elapsed time, current exercises, and the completed status of sets (including the rest timer interval).
-- **Actions:** Contains functions like `startWorkout`, `updateSet`, `finishWorkout` which mutate the global state and eventually flush completed data to the SQLite database.
+- `initDatabase` compares `PRAGMA user_version` with `SCHEMA_VERSION` and runs only the missing migrations, inside a transaction. A failed upgrade changes nothing and is retried on the next launch.
+- The active workout is written to `ActiveSession` as it changes, so a killed app reopens it.
+- Backups are one JSON file with a checksum. A restore is validated completely before anything is replaced.
 
-### UI & Navigation (`src/app/`)
-Uses **Expo Router** file-based routing.
-- **Kinetic Noir Aesthetic:** The UI heavily utilizes glassmorphism (`GlassCard.tsx`), neon accents, and OLED-optimized dark backgrounds.
-- **Active Session Flow:** `active-session.tsx` reads from the Zustand store to render the current exercises and sets. Checking off a set updates the store and triggers a local rest timer countdown. Completing the session flushes the data to SQLite via `store.finishWorkout` and navigates to `completion.tsx`.
+## Progression engine (src/core/progression.ts)
 
-### Core Technical Principles
-- **Responsive Flexbox Structures:** Complex UI components (e.g., the calendar grid) strictly utilize percentage-based flexbox layouts and dynamic text scaling (`adjustsFontSizeToFit`), completely decoupling the UI from brittle pixel-based calculations. Cross-platform text padding discrepancies are neutralized using `includeFontPadding: false`.
-- **Timezone-Safe Data Processing:** Date extraction and parsing strictly avoid UTC offset drift (e.g., avoiding `.toISOString()`) in favor of custom local-string parsers. This guarantees that local workout timestamps remain mapped to the correct calendar day regardless of the user's geographic timezone or daylight savings shifts.
+State is replayed from logged sessions every time, never stored, so a suggestion cannot drift from history.
 
-### Advanced Dashboard & Analytics
-The dashboard features an advanced calendar UI (`WorkoutQualityDashboard.tsx`) that reads directly from SQLite via Zustand. 
-- It maps the user's `scheduled_workout_days` against completed sessions to dynamically flag days as "Rest", "Completed", or "Missed". 
-- Metrics like "This Month Workouts" and "Avg. Rating" are uniquely calculated via dedicated backend SQLite queries in `store.ts` to keep them insulated from the rolling visual calendar window selection.
+| Situation | Suggestion |
+| --- | --- |
+| Every working set reaches the top of the rep range, two sessions running | Add load: 2.5 kg upper body, 5 kg lower body (5 and 10 lb). Adjustable in Settings |
+| Inside the range | Same weight, one more rep than the lowest set |
+| Under the range two sessions running | Hold the weight |
+| No progress for 14 days and three sessions | Plateau notice |
+| A further flat session, or two misses, on a plateau | 10% lighter for a week, then return |
+| 28 days or more away | First session 10% lighter |
 
-## 4. Typical Data Flow: Completing a Workout
+Progress means a new best estimated one-rep max, a new heaviest working weight, or more reps per set at that weight. A lift trained in two rep ranges progresses in each separately. Warm-up and drop sets never count. Unloaded movements progress by one rep and holds by five seconds.
 
-1. **User Action:** The user taps "Start Workout" on the dashboard.
-2. **State Update:** `store.startWorkout` is called. Zustand initializes `activeSession` and starts a background interval timer.
-3. **Session Logging:** The user interacts with `active-session.tsx`, adding sets and exercises. These updates are tracked in the Zustand store in real-time.
-4. **Completion:** The user taps "Finish". `store.finishWorkout` is called.
-5. **Persistence:** The Zustand action computes total volume and PRs, writes the entire session to SQLite tables synchronously, and clears the active session state.
-6. **Navigation:** The app routes to `completion.tsx` to display the final metrics read from SQLite/Zustand.
+Plans (`programPlan.ts`) and the workout builder (`WorkoutBuilderEngine.ts`) choose from the same 115 exercises. Tests compare the builder and the statistics with the output of the original engine.
+
+## Design system
+
+Colour is taken from competition plates and carries meaning: blue is the app and the action to take, yellow is today's target, green is done, red is loss. `tests/contrast.test.ts` checks every pairing against WCAG AA in both themes. Sofia Sans is used for text and Sofia Sans Extra Condensed for figures and titles. The load ruler, which marks last, next and best weight on one scale, is the recurring element.
+
+With the React Compiler on, do not write `value!.field` inside a callback in a component: the compiler may read it during render.
+
+## Ready for sync, without any
+
+Every user table has `uuid`, `updated_at` and a `Tombstone` record for deletions, kept by triggers. A future sync layer can read changes from those without touching screens or rules. Nothing in the app makes a network request.

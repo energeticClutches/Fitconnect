@@ -45,3 +45,6 @@ example
 # private planning notes, kept out of the public repository
 /planning-docs/
 /FITCONNECT_CONTEXT.md
+
+# IDE
+/.idea/
