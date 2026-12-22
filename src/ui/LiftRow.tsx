@@ -28,7 +28,7 @@ export function LiftRow({ lift, unit, onPress }: { lift: Lift; unit: string; onP
           <ActionTag rec={rec} />
         </View>
       }
-      detail={`${lift.sets ?? 3} sets of ${loaded || rec.action !== 'baseline' ? rec.reps : lift.reps?.replace('-', ' to ')}`}
+      detail={`${lift.sets ?? 3} sets of ${loaded || rec.action !== 'baseline' ? rec.reps : lift.reps?.replace('-', ' to ') ?? rec.reps}`}
     />
   );
 }
